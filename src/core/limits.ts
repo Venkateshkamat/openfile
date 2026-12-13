@@ -117,8 +117,17 @@ const BASE = {
     maxClients: 256,
     /** Inbound requests being handled / outbound requests awaiting a response, per connection. */
     maxInflightRequests: 256,
-    /** Messages (and bytes) queued between auth completing and the consumer attaching handlers. */
-    maxQueuedMessages: 64,
+    /** Messages and bytes queued while no consumer has attached handlers yet (both limits apply). */
+    maxQueuedMessages: 256,
+    maxQueuedBytes: 8 * MiB,
+    /** A queued request that still has no handler after this long is answered `no_handler` (< controlTimeoutMs). */
+    handlerWaitMs: 10_000,
+    /** Sends waiting for the socket to drain (request/notify backpressure queue) per connection. */
+    maxUnsentBytes: 128 * MiB,
+    /** Spec 3.3 squatting: protocol garbage / an unexpected close right after connect counts after this many in a row. */
+    squatStrikes: 2,
+    /** A contested bind (a live leader record for someone else) waits this long for that leader to yield. */
+    leaderYieldMs: 1_000,
     /** A peer that stops reading is dropped once this much is queued for it. */
     maxWriteBufferBytes: 32 * MiB,
     /** After close(), how long to wait for the socket to flush before destroying it. */
