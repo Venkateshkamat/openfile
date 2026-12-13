@@ -333,7 +333,7 @@ After auth, the sender (C) and receiver (S) each know whether they have pinned t
      - No segment is `''`, `.` or `..`, and there are no drive or absolute prefixes.
      - Sizes are integers ≥ 0, and `dir` sizes are 0.
      - The sum of sizes equals `totalBytes`, which is ≤ 2,000,000,000.
-     - No duplicates after NFC normalization + `toLowerCase()`.
+     - No duplicates after folding with `normalize('NFC').toUpperCase().toLowerCase()` (so ß/SS, ς/σ and ı/I collide). The sender and receiver share this fold.
      - No file/dir prefix conflicts.
    - **Bounds:** one pending request per device id, 2 per source IP, 5 global.
      - Prompts are shown one at a time as a queue, pinned devices first.

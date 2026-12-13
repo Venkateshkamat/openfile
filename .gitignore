@@ -1,0 +1,20 @@
+# Local agent instructions
+CLAUDE.md
+.claude/
+
+# Dependencies and build output
+node_modules/
+out/
+dist/
+*.vsix
+
+# VS Code test downloads
+.vscode-test/
+
+# Python venv for the interop tests
+.venv/
+__pycache__/
+
+# OS / editor
+.DS_Store
+*.log

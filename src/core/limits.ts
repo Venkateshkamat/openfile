@@ -1,0 +1,184 @@
+// Every numeric limit and constant from docs/ARCHITECTURE.md in one place.
+// Functions that enforce a limit take a `limits` parameter defaulting to DEFAULT_LIMITS, so tests
+// can shrink them (see withLimits) without monkey-patching.
+
+const KiB = 1024;
+const MiB = 1024 * 1024;
+
+const BASE = {
+  /** Spec §7 "Framing": max frame body (after the u32 length) per protocol state. */
+  frame: {
+    handshakeBody: 96,
+    authBody: 2 * KiB,
+    controlBody: 4 * MiB,
+    /** 64 KiB payload + 1 type byte + 16 byte GCM tag = 64 KiB + 17. */
+    dataBody: 64 * KiB + 17,
+    /** Max plaintext payload of one data frame. */
+    dataPayload: 64 * KiB,
+    gcmTag: 16,
+  },
+
+  /** Spec §7 handshake rules. */
+  handshake: {
+    firstFrameMs: 3_000,
+    totalMs: 10_000,
+    preAuthSlotsGlobal: 32,
+    preAuthSlotsPerIp: 4,
+    rateWindowMs: 60_000,
+    ratePerIpPerWindow: 6,
+    rateGlobalPerWindow: 20,
+  },
+
+  /** Spec §7 "Liveness after auth". */
+  liveness: {
+    keepaliveMs: 10_000,
+    abortAfterSilenceMs: 30_000,
+  },
+
+  /** Spec §5 identity text limits (characters = Unicode code points). */
+  text: {
+    nameMaxChars: 32,
+    hostMaxChars: 64,
+    editorMaxChars: 32,
+    osMaxChars: 16,
+    /** Free-form remote text shown in the UI (file names, failure reasons). */
+    displayMaxChars: 1024,
+  },
+
+  /** Spec §1 and §7 offer limits (enforced by sender AND receiver). */
+  offer: {
+    maxEntries: 10_000,
+    maxPathBytes: 1024,
+    maxTotalPathBytes: 1 * MiB,
+    maxSegments: 64,
+    maxSegmentBytes: 240,
+    /** SI: 2 GB = 2,000,000,000 bytes. */
+    maxTotalBytes: 2_000_000_000,
+    /** Collision suffixes `name (1)` .. `name (999)`. */
+    maxCollisionSuffix: 999,
+    /** Free space must be >= totalBytes + 10 MB (SI). */
+    spaceMarginBytes: 10_000_000,
+    /** Windows: longest temp and final path must both be <= 250 characters. */
+    windowsMaxPath: 250,
+    /** Reserve for a ` (999)` suffix on the final top-level name when checking Windows path length. */
+    windowsCollisionReserve: 6,
+  },
+
+  /** Spec §7 session flow timing and request bounds. */
+  session: {
+    requestExpiryMs: 5 * 60_000,
+    confirmTimeoutMs: 5 * 60_000,
+    /** Sender waits 5 min + 15 s for the receiver's reply. */
+    replyWaitMs: 5 * 60_000 + 15_000,
+    cooldownMs: 30_000,
+    pendingPerDevice: 1,
+    pendingPerIp: 2,
+    pendingGlobal: 5,
+  },
+
+  /** Spec §6 discovery. */
+  discovery: {
+    group: '239.255.70.70',
+    port: 41917,
+    ttl: 1,
+    maxDatagramBytes: 1200,
+    intakePerIpPerSec: 20,
+    intakeGlobalPerSec: 200,
+    replyPerKeyPerSec: 1,
+    replyGlobalPerSec: 50,
+    replyDelayMaxMs: 250,
+    maxInterfaces: 16,
+    lruEntries: 512,
+    maxCandidatesPerPeer: 4,
+    maxPeers: 256,
+    maxPeersPerIp: 4,
+    peerExpiryMs: 60_000,
+    refreshEveryMs: 20_000,
+    selfLoopbackMs: 2_000,
+    connectTimeoutMs: 5_000,
+    minReplyPort: 1024,
+  },
+
+  /** Spec §3.4 IPC framing. */
+  ipc: {
+    maxHeaderBytes: 8 * MiB,
+    maxPayloadBytes: 1 * MiB,
+    controlTimeoutMs: 15_000,
+    chunkTimeoutMs: 30_000,
+    /** Max header before auth completes (auth messages are tiny; unauthenticated peers get no 8 MiB). */
+    preAuthMaxHeaderBytes: 1024,
+    /** Whole mutual-auth exchange. */
+    authTimeoutMs: 5_000,
+    /** Connect attempt to the hub endpoint. */
+    connectTimeoutMs: 3_000,
+    /** Concurrent connections that have not finished auth (leader side). */
+    maxPreAuthConnections: 32,
+    /** Authenticated clients per leader. */
+    maxClients: 256,
+    /** Inbound requests being handled / outbound requests awaiting a response, per connection. */
+    maxInflightRequests: 256,
+    /** Messages (and bytes) queued between auth completing and the consumer attaching handlers. */
+    maxQueuedMessages: 64,
+    /** A peer that stops reading is dropped once this much is queued for it. */
+    maxWriteBufferBytes: 32 * MiB,
+    /** After close(), how long to wait for the socket to flush before destroying it. */
+    closeGraceMs: 1_000,
+    /** Spec §3.2 step 3: a lock older than this is stale. */
+    lockStaleMs: 10_000,
+    /** Spec §3.2 step 4: failed rounds before standalone. */
+    electionRounds: 20,
+    /** Spec §3.2 step 3: random backoff range. */
+    backoffMinMs: 50,
+    backoffMaxMs: 250,
+    /** Spec §3.2 step 5: random delay before re-electing after the leader connection drops. */
+    reelectMaxMs: 200,
+    /** Spec §3.3: endpoint generation suffix bumps on squatting (-1 .. -3). */
+    maxGeneration: 3,
+  },
+
+  /** Spec §7 dropped-item pull protocol and streaming. */
+  stream: {
+    chunkBytes: 64 * KiB,
+    pullMaxBytes: 1 * MiB,
+    pullOutstanding: 4,
+  },
+
+  /** Misc UI-visible bounds. */
+  ui: {
+    historyEntries: 20,
+    progressRendersPerSec: 10,
+  },
+} as const;
+
+/** Recursively widen the `as const` literal types to plain numbers/strings. */
+type Widen<T> = T extends number ? number : T extends string ? string : { -readonly [K in keyof T]: Widen<T[K]> };
+type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
+
+export type Limits = Widen<typeof BASE>;
+export type LimitOverrides = DeepPartial<Limits>;
+
+function deepFreeze<T>(o: T): T {
+  if (typeof o === 'object' && o !== null) {
+    for (const v of Object.values(o)) deepFreeze(v);
+    Object.freeze(o);
+  }
+  return o;
+}
+
+export const DEFAULT_LIMITS: Readonly<Limits> = deepFreeze(BASE as Limits);
+
+/** Returns a new Limits object with the given nested overrides applied. Never mutates DEFAULT_LIMITS. */
+export function withLimits(overrides: LimitOverrides, base: Readonly<Limits> = DEFAULT_LIMITS): Limits {
+  return merge(base, overrides) as Limits;
+}
+
+function merge(base: unknown, over: unknown): unknown {
+  if (over === undefined) return base;
+  if (typeof base !== 'object' || base === null) return over;
+  const out: Record<string, unknown> = {};
+  const o = over as Record<string, unknown>;
+  for (const k of Object.keys(base)) {
+    out[k] = merge((base as Record<string, unknown>)[k], o[k]);
+  }
+  return deepFreeze(out);
+}
