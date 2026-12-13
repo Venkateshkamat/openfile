@@ -107,6 +107,9 @@ export class ReceiveSession implements QueueItem {
   private pending = false; // an undecided request (checking, queued or prompting)
   private shutdownRequested = false;
   private cancelDuringPlacing = false;
+  /** cancelLocal() arrived while the destination / temp dir was still being prepared. */
+  private localCancelRequested = false;
+  private localCancelled = false;
   private lifecycleDone = false;
   private resolveLifecycle!: () => void;
   /** Resolves when the result has been reported (or there was none) and nothing is left on disk. */
@@ -185,6 +188,62 @@ export class ReceiveSession implements QueueItem {
   recheck(): void {
     this.expiry?.check();
     this.verifyDeadline?.check();
+  }
+
+  /**
+   * The local user cancels this session (the engine's Cancel button), whatever stage it is in:
+   *   verifying           -> `cancel` to the sender, banner cleared, connection closed
+   *   checking/queued/prompting -> same as Decline (with the 30 s cooldown); the prompt is withdrawn
+   *   accepting/receiving -> `cancel` to the sender, temp dir removed, result 'cancelled' (code 'local')
+   *   placing             -> `cancel` to the sender; items already placed stay, the rest are cancelled
+   * Returns false when there is nothing left to cancel (finished, or not yet a request).
+   */
+  cancelLocal(): boolean {
+    switch (this.state) {
+      case 'verifying':
+        this.state = 'done';
+        this.peerCancelled = true; // reported to the banner as 'cancelled'
+        this.endConnecting('cancelled');
+        this.conn.sendControl({ type: 'cancel' });
+        this.conn.close('local');
+        return true;
+      case 'checking':
+      case 'queued':
+      case 'prompting':
+        this.state = 'done';
+        this.host.gate.release(this.id);
+        this.host.gate.startCooldown(this.peer.deviceId);
+        this.withdraw('cancelled');
+        this.conn.sendControl({ type: 'decline' });
+        this.finish('declined');
+        this.conn.close('local');
+        return true;
+      case 'accepting':
+        this.localCancelRequested = true; // accept() notices at its next step
+        return true;
+      case 'receiving':
+        this.cancelTransfer();
+        return true;
+      case 'placing':
+        if (this.cancelDuringPlacing || this.localCancelled) return false;
+        this.localCancelled = true;
+        this.cancelDuringPlacing = true;
+        this.conn.sendControl({ type: 'cancel' });
+        void this.placer?.abort(); // already placed items stay; the rest are reported as cancelled
+        this.conn.close('local');
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  private cancelTransfer(): void {
+    this.localCancelled = true;
+    this.state = 'done';
+    this.conn.sendControl({ type: 'cancel' });
+    this.conn.close('local');
+    const cleaned = this.placer ? this.placer.abort() : Promise.resolve();
+    void cleaned.then(() => this.finish('cancelled', 'local', 'Cancelled.'));
   }
 
   /**
@@ -491,6 +550,10 @@ export class ReceiveSession implements QueueItem {
       dest = { error: 'The save location could not be determined.' };
     }
     if (this.conn.isClosing) return;
+    if (this.localCancelRequested) {
+      this.cancelTransfer();
+      return;
+    }
     if ('error' in dest) {
       this.failBeforeData('destination', dest.error);
       return;
@@ -514,12 +577,20 @@ export class ReceiveSession implements QueueItem {
     } catch (e) {
       await placer.abort();
       if (this.conn.isClosing) return;
+      if (this.localCancelRequested) {
+        this.cancelTransfer();
+        return;
+      }
       const code = e instanceof PlacerError ? e.code : 'temp';
       this.failBeforeData(code, e instanceof Error ? e.message : 'Could not prepare to receive.');
       return;
     }
     if (this.conn.isClosing) {
       await placer.abort();
+      return;
+    }
+    if (this.localCancelRequested) {
+      this.cancelTransfer();
       return;
     }
     this.state = 'receiving';
@@ -578,7 +649,7 @@ export class ReceiveSession implements QueueItem {
       await placer.abort();
       this.state = 'done';
       if (this.violation) this.finish('failed', 'protocol', 'The sender broke the protocol.');
-      else this.finish('cancelled');
+      else this.finish('cancelled', this.localCancelled ? 'local' : undefined);
       return;
     }
     try {
@@ -595,7 +666,7 @@ export class ReceiveSession implements QueueItem {
     if (this.violation) {
       this.finish('failed', 'protocol', 'The sender broke the protocol.');
     } else if (this.cancelDuringPlacing || this.shutdownRequested) {
-      this.finish('cancelled');
+      this.finish('cancelled', this.localCancelled ? 'local' : undefined);
     } else {
       this.conn.sendControl({ type: 'complete', delivered: o.delivered, failed: o.failed });
       this.finish('completed');

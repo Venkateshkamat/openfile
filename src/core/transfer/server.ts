@@ -202,6 +202,22 @@ export class TransferServer {
     this.boundPort = undefined;
   }
 
+  /**
+   * Cancel a session from this side (the engine's Cancel button). `requestId` is the id from
+   * `onConnecting` / `IncomingRequest.id` / `QueueEntry.id` / `ReceiveResult.requestId`.
+   * Returns false if the id is unknown or that session is already finished (so a double cancel is false).
+   *   - verifying: the sender is told `cancel` (it reports 'cancelled-by-peer'), banner cleared.
+   *   - checking / queued / prompting: treated as a decline, with the 30 s cooldown (sender: 'declined').
+   *   - receiving / placing: the sender is told `cancel` ('cancelled-by-peer'), the temp dir is removed
+   *     (items already placed stay, the rest are reported cancelled) and `onFinished` fires once with
+   *     status 'cancelled', code 'local'.
+   * The result is reported asynchronously via `onFinished` once cleanup is complete.
+   */
+  cancel(requestId: string): boolean {
+    for (const s of this.sessions) if (s.id === requestId) return s.cancelLocal();
+    return false;
+  }
+
   /** Current prompt queue: entry [0] is the one shown, the rest wait (pinned first). */
   queueSnapshot(): QueueEntry[] {
     return this.queue.order().map(({ item, state }) => {
