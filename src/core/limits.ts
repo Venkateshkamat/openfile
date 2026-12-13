@@ -178,6 +178,21 @@ const BASE = {
     pullOutstanding: 4,
   },
 
+  /** Transfer engine (src/core/transfer) tuning that the spec leaves implicit. */
+  transfer: {
+    /** After a graceful close() the socket is destroyed if the peer has not finished within this long. */
+    closeGraceMs: 1_000,
+    /** Progress callbacks are throttled to at most 1000 / this per second (spec section 2: 10/s). */
+    progressMinIntervalMs: 100,
+    /** Windows EPERM/EBUSY retry: delays are base, base*3, base*9 (100, 300, 900 ms). */
+    windowsRetryBaseMs: 100,
+    windowsRetries: 3,
+    /** A leftover `.openfile-*` temp directory older than this is stale even if its pid is alive. */
+    staleTempMs: 24 * 60 * 60_000,
+    /** A dropped-item pull() that has not answered within this long fails the transfer ("<name> changed or was deleted"). */
+    pullTimeoutMs: 30_000,
+  },
+
   /** Misc UI-visible bounds. */
   ui: {
     historyEntries: 20,
