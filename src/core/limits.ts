@@ -97,6 +97,32 @@ const BASE = {
     selfLoopbackMs: 2_000,
     connectTimeoutMs: 5_000,
     minReplyPort: 1024,
+    /** Connect-by-IP addresses remembered and re-queried on every refresh. */
+    maxManual: 16,
+    /** A query nonce confirms replies only this long after it was sent (replies arrive within ~250 ms). */
+    queryNonceTtlMs: 10_000,
+    /** After a query, peers not yet confirmed are only considered "settled stale" after this long. */
+    refreshSettleMs: 1_500,
+    /** stop(): how long to wait for the best-effort bye datagrams to flush before closing sockets. */
+    byeFlushMs: 500,
+    /** Lazy peer-expiry sweeps triggered by packet intake run at most this often. */
+    pruneEveryMs: 1_000,
+  },
+
+  /** Spec §3.6 key store. */
+  keystore: {
+    /** SecretStorage access is async with a 5 s timeout (spec §2.5, §3.6). */
+    secretTimeoutMs: 5_000,
+  },
+
+  /** Platform helpers (spec §7 Receiver writing, §1 computer name). */
+  platform: {
+    /** `scutil` / `reg query` timeout. */
+    execTimeoutMs: 3_000,
+    /** The single `xattr -w -r` spawn over a received tree. */
+    xattrTimeoutMs: 30_000,
+    /** Files marked with a Zone.Identifier stream concurrently. */
+    motwConcurrency: 8,
   },
 
   /** Spec §3.4 IPC framing. */
