@@ -6,7 +6,7 @@ import net from 'node:net';
 import { afterEach, describe, it } from 'mocha';
 import { DEFAULT_LIMITS, withLimits } from '../../../src/core/limits';
 import { FakeScheduler, RealScheduler } from '../../../src/core/scheduler';
-import { startHub, type HubHandle, type HubOptions, type HubWarning, type NetLike, type RoleChange } from '../../../src/hub/election';
+import { startHub, type HubHandle, type HubOptions, type HubWarning, type NetLike, type RoleChange, type WatchFn } from '../../../src/hub/election';
 import { resolveEndpoint } from '../../../src/hub/endpoint';
 import { IpcChannel, IpcError, IpcParser, IpcPeer, type CloseReason } from '../../../src/hub/ipc';
 import { FAST, IS_WIN, makeSandbox, sleepMs, socketPair, waitFor, type Sandbox } from './util';
@@ -76,6 +76,39 @@ describe('hub fix round', function () {
       const c = await start();
       assert.equal(c.role, 'client');
       assert.equal(a.role, 'leader');
+    });
+
+    it('a leader whose directory watch lost the change is told by the contesting window (no split brain)', async function () {
+      if (IS_WIN) return this.skip();
+      sb = makeSandbox();
+      // The watch seam models FSEvents dropping what happens before its stream has started: every event is
+      // lost until `open`, and the latch opens only after the contester's first notice has been dropped.
+      let open = false;
+      const dropping: WatchFn = (dir, listener) => fs.watch(dir, { persistent: false }, (ev, name) => open && listener(ev, name == null ? null : String(name)));
+      const a = await start({ watch: dropping });
+      assert.equal(a.role, 'leader');
+      const address = endpoint().addressFor(0);
+      fs.unlinkSync(address); // tmp cleaner / rm under a live leader
+      let waited = false;
+      const slow = withLimits({ ipc: { backoffMinMs: 5, backoffMaxMs: 25, reelectMaxMs: 25, authTimeoutMs: 3000, connectTimeoutMs: 3000, leaderYieldMs: 1500 } });
+      const b = await start({
+        limits: slow,
+        log: (m) => {
+          if (m.includes('contested') && !waited) {
+            waited = true;
+            setTimeout(() => (open = true), 60);
+          }
+        },
+      });
+      assert.ok(waited, 'B won the bind while the old leader was recorded: contested');
+      assert.equal([a.role, b.role].filter((r) => r === 'leader').length, 1, `split brain: A=${a.role} B=${b.role}`);
+      await waitFor(() => a.role === 'client', 3000, 'the old leader steps down and joins the new one');
+      await waitFor(() => b.clients().length === 1, 3000, 'A is a client of B');
+      assert.deepEqual(
+        fs.readdirSync(endpoint().dir!).filter((n) => n.includes('.poke-')),
+        [],
+        'the notice files are removed again',
+      );
     });
 
     it('verify() steps down when another instance owns the path, and the new owner survives our exit', async function () {

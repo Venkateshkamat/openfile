@@ -154,6 +154,8 @@ const BASE = {
     squatStrikes: 2,
     /** A contested bind (a live leader record for someone else) waits this long for that leader to yield. */
     leaderYieldMs: 1_000,
+    /** While waiting, the contester touches the socket directory (first now, then after this, doubling) so a leader whose directory watch missed the change re-checks. */
+    leaderPokeMs: 25,
     /** A peer that stops reading is dropped once this much is queued for it. */
     maxWriteBufferBytes: 32 * MiB,
     /** After close(), how long to wait for the socket to flush before destroying it. */

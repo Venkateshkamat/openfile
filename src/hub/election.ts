@@ -67,6 +67,12 @@ export interface NetLike {
   createConnection(path: string): net.Socket;
 }
 
+/** The slice of `fs.watch` the leader uses to notice that its socket path changed. */
+export type WatchFn = (
+  dir: string,
+  listener: (event: string, name: string | null) => void,
+) => { close(): void; on(event: 'error', fn: (e: Error) => void): unknown };
+
 export interface HubOptions {
   /** vscode.env.appName */
   appName: string;
@@ -83,6 +89,8 @@ export interface HubOptions {
   random?: () => number;
   net?: NetLike;
   fs?: LockFs;
+  /** Directory watch seam (default `fs.watch(dir, {persistent:false})`). Tests drop or delay events through it. */
+  watch?: WatchFn;
   pidAlive?: (pid: number) => boolean;
   /**
    * Seed for the standalone hub id suffix, so one window keeps the same standalone identity across restarts.
@@ -187,7 +195,7 @@ interface ServerCtx {
   id: { dev: number; ino: number } | undefined;
   /** The path is known to belong to somebody else (failed self-check). */
   foreign: boolean;
-  watcher: nodeFs.FSWatcher | undefined;
+  watcher: { close(): void } | undefined;
   closed: Promise<void> | undefined;
 }
 
@@ -229,6 +237,7 @@ class Hub implements HubHandle {
   private readonly random: () => number;
   private readonly net: NetLike;
   private readonly fs: LockFs;
+  private readonly watchDir: WatchFn;
   private readonly pidAlive: (pid: number) => boolean;
   private readonly chanOpts: ChannelOptions;
 
@@ -266,6 +275,7 @@ class Hub implements HubHandle {
     this.random = opts.random ?? Math.random;
     this.net = opts.net ?? (net as unknown as NetLike);
     this.fs = opts.fs ?? defaultLockFs();
+    this.watchDir = opts.watch ?? ((dir, listener) => nodeFs.watch(dir, { persistent: false }, (ev, name) => listener(ev, name == null ? null : String(name))));
     this.pidAlive = opts.pidAlive ?? defaultPidAlive;
     this.instanceBytes = opts.instanceId ?? newInstanceId();
     this.instanceId = this.instanceBytes.toString('hex');
@@ -743,9 +753,11 @@ class Hub implements HubHandle {
     if (ctx.deferred.some((d) => d.peerInstanceId === rec.iid)) return;
     this.log(`endpoint is contested by live leader pid ${rec.pid}; waiting for it to yield`);
     await new Promise<void>((resolve) => {
+      let poke: TimerHandle | undefined;
       const entry = {
         timer: undefined as unknown as TimerHandle,
         done: () => {
+          poke?.cancel();
           this.yieldWaiters.delete(rec.iid);
           resolve();
         },
@@ -760,8 +772,36 @@ class Hub implements HubHandle {
         this.sleepers.delete(entry);
         entry.done();
       });
+      // The other leader learns that its path changed from its directory watch, but a watch can lose events
+      // (FSEvents drops what happens before its stream has started, which is right after a window opens) and
+      // our own bind may be exactly such an event. Touch the directory now and a few more times, with doubling
+      // gaps, until it answers or the wait is over. This is the only thing that runs on a timer, and only here.
+      let gap = this.limits.ipc.leaderPokeMs;
+      let at = 0;
+      this.pokeDirectory(ctx.address);
+      const next = (): void => {
+        if (at + gap >= this.limits.ipc.leaderYieldMs) return;
+        at += gap;
+        poke = this.scheduler.timeout(gap, () => {
+          this.pokeDirectory(ctx.address);
+          gap *= 2;
+          next();
+        });
+      };
+      next();
     });
     this.alive();
+  }
+
+  /** Create and remove a file next to the socket: a directory event whose name starts with the socket's name. */
+  private pokeDirectory(address: string): void {
+    const f = `${address}.poke-${process.pid}-${randomBytes(3).toString('hex')}`;
+    try {
+      nodeFs.writeFileSync(f, '', { mode: 0o600, flag: 'wx' });
+      nodeFs.unlinkSync(f);
+    } catch {
+      // the directory is gone or unwritable: nothing to poke
+    }
   }
 
   private onConnection(ctx: ServerCtx, socket: net.Socket): void {
@@ -948,8 +988,8 @@ class Hub implements HubHandle {
     if (this.ep?.kind !== 'unix' || !dir || ctx.watcher) return;
     const base = path.basename(ctx.address);
     try {
-      const w = nodeFs.watch(dir, { persistent: false }, (_ev, name) => {
-        const n = name == null ? '' : String(name);
+      const w = this.watchDir(dir, (_ev, name) => {
+        const n = name ?? '';
         if (!n || n.startsWith(base)) void this.verify();
       });
       w.on('error', () => {
