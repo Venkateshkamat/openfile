@@ -72,7 +72,7 @@ describe('p1 validation: package.json (spec section 11 / Phase 1 brief)', () => 
   it('`files` allow-list ships nothing but the bundle, media, README/CHANGELOG/LICENSE (no src, tests, venv, docs, maps)', () => {
     for (const entry of pkg.files as string[]) {
       assert.ok(
-        /^(dist\/extension\.js|dist\/media\/\*|media\/icon\.png|media\/activity\.svg|README\.md|CHANGELOG\.md|LICENSE)$/.test(entry),
+        /^(dist\/extension\.js|dist\/media\/panel\.(?:js|css)|media\/icon\.png|media\/activity\.svg|README\.md|CHANGELOG\.md|LICENSE)$/.test(entry),
         `unexpected files entry ${entry}`,
       );
     }

@@ -53,14 +53,99 @@
   "main": "./dist/extension.js",
   "files": [
     "dist/extension.js",
-    "dist/media/*",
+    "dist/media/panel.js",
+    "dist/media/panel.css",
     "media/icon.png",
     "media/activity.svg",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
   ],
-  "contributes": {},
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "openfile",
+          "title": "OpenFile",
+          "icon": "media/activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "openfile": [
+        {
+          "id": "openfile.panel",
+          "name": "OpenFile",
+          "type": "webview"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "openfile.open",
+        "title": "Open",
+        "category": "OpenFile"
+      },
+      {
+        "command": "openfile.sendFiles",
+        "title": "Send Files…",
+        "category": "OpenFile"
+      },
+      {
+        "command": "openfile.changeName",
+        "title": "Change Name",
+        "category": "OpenFile"
+      },
+      {
+        "command": "openfile.toggleDiscoverable",
+        "title": "Toggle Discoverable",
+        "category": "OpenFile"
+      },
+      {
+        "command": "openfile.connectByIp",
+        "title": "Connect by IP…",
+        "category": "OpenFile"
+      },
+      {
+        "command": "openfile.sendFromExplorer",
+        "title": "Send with OpenFile…",
+        "category": "OpenFile"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "openfile.sendFromExplorer",
+          "when": "resourceScheme == file && !remoteName && !virtualWorkspace",
+          "group": "6_copypath@90"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "openfile.sendFromExplorer",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "OpenFile",
+      "properties": {
+        "openfile.discoverable": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "markdownDescription": "Let people on the same Wi-Fi see this computer and send you files. When this is off, OpenFile is fully off: it opens no network sockets and shows no one nearby, so you can neither send nor receive. You can also flip it with the switch in the OpenFile sidebar or with **OpenFile: Toggle Discoverable**."
+        },
+        "openfile.saveLocation": {
+          "type": "string",
+          "default": "",
+          "scope": "application",
+          "ignoreSync": true,
+          "markdownDescription": "Folder where received files are saved. Leave it empty to use your **Downloads** folder. Use an absolute path (a leading `~` is expanded to your home folder). If the folder can't be used, OpenFile falls back to Downloads and tells you. Files with the same name become `name (1).ext`. This setting is not synced between computers."
+        }
+      }
+    }
+  },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.webview.json",
     "compile": "npm run typecheck && node esbuild.js",
@@ -72,7 +157,8 @@
     "test:interop": "npm run build:tests && mocha --no-config --timeout 30000 \"out/test/interop/**/*.test.js\"",
     "vscode:prepublish": "npm run package",
     "vsix": "vsce package",
-    "icon": "node scripts/make-icon.js"
+    "icon": "node scripts/make-icon.js",
+    "test:integration": "npm run compile && npm run build:tests && node test/integration/run.js"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
@@ -82,7 +168,7 @@
     "@vscode/vsce": "^4.0.0",
     "esbuild": "^0.28.0",
     "fast-check": "^4.0.0",
-    "mocha": "^12.0.0",
+    "mocha": "^11.8.0",
     "ovsx": "^1.3.0",
     "typescript": "^5.9.3"
   }

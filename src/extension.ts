@@ -1,10 +1,17 @@
 import type * as vscode from 'vscode';
+import { Host } from './host/host';
 
-// Phase 1 stub: Phase 4 wires the hub, engine and UI here. Activation must stay cheap (spec §2).
-export function activate(_context: vscode.ExtensionContext): void {
-  // intentionally empty
+// Wiring only (spec §4). Activation registers everything synchronously and boots the engine in the background,
+// so it stays cheap (spec §2.5).
+let host: Host | undefined;
+
+export function activate(context: vscode.ExtensionContext): void {
+  host = new Host(context);
+  host.activate();
 }
 
-export function deactivate(): void {
-  // intentionally empty
+export async function deactivate(): Promise<void> {
+  const h = host;
+  host = undefined;
+  await h?.dispose();
 }

@@ -23,7 +23,7 @@
 //   --prompt <accept|decline|ignore>  what to do with an incoming request (default ignore)
 //   --confirm <yes|no|ignore>         what to answer when asked "Does X's screen show 123 456?" (default yes)
 //   --delay-ms <n>            wait this long before answering (default 0)
-//   --hub-id <id>             hub id (default: random; names the key slot)
+//   --hub-id <id>             hub id (default: sha256 of the resolved --storage path, 12 hex; names the key slot)
 //
 // Stdin commands (JSON, one per line; every command may carry "id", echoed in the "reply" event):
 //   {"cmd":"send","peer":"<id|name>","paths":["/abs/a","/abs/dir"]}
@@ -40,7 +40,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Engine, type EngineApi, type EngineEvent, type EngineSettings, type PeerView, type SendStartResult, type Notice } from '../../src/core/engine';
 import type { EngineSnapshot } from '../../src/core/engine';
 import { withLimits, type LimitOverrides } from '../../src/core/limits';
@@ -205,7 +205,8 @@ export class HeadlessPeer {
       });
     const platform: PlatformDeps = { ...opts.platform, exec, hostname: opts.platform?.hostname ?? (opts.computerName ? () => opts.computerName! : undefined) };
     this.engine = new Engine({
-      hubId: opts.hubId ?? randomBytes(6).toString('hex'),
+      // Stable per storage dir (it names the key slot), so one --storage keeps one identity across runs.
+      hubId: opts.hubId ?? createHash('sha256').update(path.resolve(opts.storageDir)).digest('hex').slice(0, 12),
       storageDir: path.join(opts.storageDir, 'state'),
       scheduler: this.scheduler,
       secrets: opts.secrets ?? new FileSecrets(path.join(opts.storageDir, 'secrets')),
@@ -490,7 +491,11 @@ export async function runCli(argv: readonly string[], env: NodeJS.ProcessEnv, io
     switch (cmd.cmd) {
       case 'send': {
         const m = need('peer');
-        const found = peer.findPeer(m);
+        // Nothing refreshes a headless peer by itself (no panel), so its table may have expired: ask again and give the
+        // answers a moment to arrive before giving up.
+        await peer.api.refresh();
+        let found = peer.findPeer(m);
+        if (!found) found = await peer.waitFor((s) => peer.findPeer(m, s), `a peer matching ${m}`, 2000).catch(() => undefined);
         if (!found) return { ok: false, error: `no peer matching ${m}` };
         const paths = cmd.paths;
         if (!Array.isArray(paths) || !paths.every((x) => typeof x === 'string')) throw new Error('"paths" must be an array of strings');
