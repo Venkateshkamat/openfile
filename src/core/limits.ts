@@ -193,6 +193,32 @@ const BASE = {
     pullTimeoutMs: 30_000,
   },
 
+  /** Engine orchestration and RPC (src/core/engine, src/core/rpc). */
+  engine: {
+    /** State snapshots are emitted at most this often (leading edge immediate, one trailing one-shot timer). */
+    stateThrottleMs: 100,
+    /** After an ECONNREFUSED re-query, wait at most this long for fresh addresses before the single retry. */
+    requeryWaitMs: 1_500,
+    /** "X is connecting" banners: at most this many at once, and a device may raise a new one only this often. */
+    maxConnectingBanners: 3,
+    connectingMinGapMs: 1_000,
+    /** Items listed in an incoming-request prompt before "and N more". */
+    promptItemsShown: 5,
+    /** Windows attached to one engine, and sends in flight at once. */
+    maxWindows: 64,
+    maxActiveSends: 16,
+    /** Network re-checks / queries asked for by windows are coalesced to one per this long. */
+    refreshMinIntervalMs: 1_000,
+    /** Concurrent read-only scanPaths() walks. */
+    maxScans: 4,
+    /** Window ids chosen by clients: [A-Za-z0-9_-]{min,max}. */
+    windowIdMin: 8,
+    windowIdMax: 64,
+    /** Longest custom path / name accepted from an RPC message. */
+    maxRpcPathChars: 4096,
+    maxRpcPaths: 10_000,
+  },
+
   /** Misc UI-visible bounds. */
   ui: {
     historyEntries: 20,
