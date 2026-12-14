@@ -251,7 +251,8 @@ function patch(id: SectionId, html: string): void {
 
 // ---- progress (at most 10 renders/s; never a full re-render) -------------------------------------------
 
-const MIN_PROGRESS_MS = 1000 / DEFAULT_LIMITS.ui.progressRendersPerSec;
+// 10% above the bare period: timers fire a few ms late or early, and at exactly 1000/n a sliding 1 s window can hold n+1 renders.
+const MIN_PROGRESS_MS = (1000 / DEFAULT_LIMITS.ui.progressRendersPerSec) * 1.1;
 let lastProgressApply = 0;
 let progressTimer: { cancel(): void } | undefined;
 

@@ -49,7 +49,7 @@ describe('p4 snapshot forwarder', () => {
     assert.equal(states().length, 1);
     assert.equal(sched.pending().length, 1, 'exactly one trailing timer');
     assert.equal(sched.pending()[0]!.repeating, false);
-    sched.advance(100);
+    sched.advance(110);
     assert.equal(states().length, 2);
     assert.equal((states()[1] as { snapshot: { peers: Array<{ name: string }> } }).snapshot.peers[0]!.name, 'P20');
     assert.equal(sched.pending().length, 0, 'no timer left while idle');
@@ -106,7 +106,7 @@ describe('p4 snapshot forwarder', () => {
     f.setVisible(true);
     f.onEvent({ type: 'state', snapshot: snap({ transfers: [transfer({ id: 'a' })] }) });
     f.onEvent({ type: 'progress', transferId: 'a', bytes: 5, totalBytes: 100 });
-    sched.advance(100);
+    sched.advance(110);
     f.onEvent({ type: 'state', snapshot: snap({ transfers: [] }) });
     sched.advance(500);
     const before = out.length;

@@ -11,7 +11,7 @@ export interface ForwarderOptions {
   scheduler: Scheduler;
   /** Deliver a message to the webview. */
   post(msg: HostMessage): void;
-  /** Minimum gap between two messages of the same kind. Default 100 ms (10/s). */
+  /** Minimum gap between two messages of the same kind. Default 110 ms: at most 10 in ANY 1 s window, even with delivery jitter (spec: at most 10/s). */
   minIntervalMs?: number;
 }
 
@@ -38,7 +38,7 @@ export class SnapshotForwarder {
   constructor(opts: ForwarderOptions) {
     this.scheduler = opts.scheduler;
     this.post = opts.post;
-    this.minInterval = opts.minIntervalMs ?? 100;
+    this.minInterval = opts.minIntervalMs ?? 110;
   }
 
   /** Feed an engine event. */
