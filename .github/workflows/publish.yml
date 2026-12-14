@@ -1,0 +1,142 @@
+# Publishes the extension to the VS Code Marketplace and to Open VSX (which Cursor uses) when a GitHub release is
+# published, and attaches the .vsix to that release. It never runs on a push or a pull request.
+#
+# - Pre-releases are skipped (they do not publish anywhere).
+# - The release tag must equal the version in package.json (a leading "v" is ignored): scripts/check-release.js checks it.
+# - The extension is packaged once; the same .vsix goes to both stores and to the release.
+# - Both stores are idempotent: a version that already exists there is skipped (--skip-duplicate), not an error. If one store
+#   was down, use "Re-run failed jobs" on this run in the Actions tab.
+# - Needs two repository secrets: VSCE_PAT (Marketplace) and OVSX_PAT (Open VSX). See "Releasing" in the README.
+#
+# The CI workflow (ci.yml) runs the editor suites. Here only the compile and the unit tests run before publishing.
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+# The same tag never publishes twice at once; a second run waits for the first.
+concurrency:
+  group: publish-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+# Least privilege: the job that holds the store tokens and runs npm can only read the repository.
+# Only the last job, which uploads the .vsix to the release, can write.
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish to the stores
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      # Set only after the package passed every check; empty otherwise.
+      vsix: ${{ steps.verified.outputs.vsix }}
+    env:
+      # Passed to scripts through the environment (never pasted into a script), as a tag name is user input.
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Check out the release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22 # vsce and ovsx need Node 22 or newer
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check that the tag matches package.json
+        id: version
+        run: node scripts/check-release.js version "$TAG"
+
+      - name: Compile
+        run: npm run compile
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Package the extension
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          npx vsce package --out "openfile-${VERSION}.vsix"
+          echo "vsix=openfile-${VERSION}.vsix" >> "$GITHUB_OUTPUT"
+
+      - name: Check the package contents
+        env:
+          VSIX: ${{ steps.package.outputs.vsix }}
+        run: |
+          node scripts/check-release.js deps
+          node scripts/check-release.js changelog
+          node scripts/check-release.js vsix "$VSIX"
+
+      - name: Mark the package as verified
+        id: verified
+        env:
+          VSIX: ${{ steps.package.outputs.vsix }}
+        run: echo "vsix=$VSIX" >> "$GITHUB_OUTPUT"
+
+      # Handed to the last job, so the release gets the same file that was published.
+      - name: Keep the .vsix for the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: ${{ steps.verified.outputs.vsix }}
+          if-no-files-found: error
+          retention-days: 7
+
+      # The two publish steps are independent: one store being down does not stop the other, and the job
+      # still ends red so the failed one can be re-run. A version that already exists is skipped.
+      - name: Publish to the VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSIX: ${{ steps.verified.outputs.vsix }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::error::The repository secret VSCE_PAT is not set. Add a Marketplace token under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          npx vsce publish --packagePath "$VSIX" --skip-duplicate
+
+      - name: Publish to Open VSX
+        if: ${{ !cancelled() }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+          VSIX: ${{ steps.verified.outputs.vsix }}
+        run: |
+          if [ -z "$OVSX_PAT" ]; then
+            echo "::error::The repository secret OVSX_PAT is not set. Add an Open VSX token under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          npx ovsx publish "$VSIX" --skip-duplicate
+
+  attach:
+    name: Attach the .vsix to the release
+    needs: publish
+    # Even when one store failed, the verified package is attached; nothing is attached if the package failed a check.
+    if: ${{ !cancelled() && needs.publish.outputs.vsix != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the only write permission: uploading the .vsix to this release
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      VSIX: ${{ needs.publish.outputs.vsix }}
+    steps:
+      - name: Download the .vsix
+        uses: actions/download-artifact@v4
+        with:
+          name: vsix
+
+      - name: Attach the .vsix to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "$VSIX" --clobber --repo "$GITHUB_REPOSITORY"
