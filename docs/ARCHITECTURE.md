@@ -521,7 +521,7 @@ Errors are short, human sentences:
 - Timer audit with the fake scheduler, plus a source scan for banned global timers.
 - Tests never use the real port 41917. Sockets and ports are injected.
 
-**Integration** (macOS, local, real editors via `@vscode/test-electron`):
+**Integration** (real editors; run locally on macOS, and in CI on ubuntu, macos and windows, see "Running the editor suites"):
 - **Editors:** VS Code latest, VS Code 1.90.0 (downloaded by test-electron), and Cursor.
 - **Coverage:**
   - Activation and commands.
@@ -536,6 +536,17 @@ Errors are short, human sentences:
   - **Panel hidden:** OpenFile adds less than 20 ms of extension-host time per 10 s and no renderer work.
   - **Panel visible and idle:** less than 50 ms per 10 s each, measured over a window that includes one discovery refresh.
   - Repeat with 3 windows and with peers present.
+  - These budgets are asserted by the e2e suite `cpu` (`OPENFILE_E2E_SLOW=1`): median of 3 per scenario, with the stub-extension baseline reported next to the numbers. Host budgets: hidden < 20 ms and visible < 50 ms per 10 s (visible also over 20 s windows that include a refresh). Renderer `TaskDuration` budgets (CDP editors only): hidden < 5 ms and visible < 20 ms per 10 s.
+
+**Running the editor suites** (all of them use temp profiles and a free `OPENFILE_DISCOVERY_PORT`, never 41917, and point `openfile.saveLocation` at a temp dir):
+- **In-editor suite** (`test/integration`, runs inside the extension host with the headless peer): `npm run test:integration`. The run fails if the editor ran no test.
+- **Node-side e2e suites** (`test/e2e`): `npm run test:e2e` compiles and drives a real editor from plain Node through a tiny harness extension (HTTP command server on 127.0.0.1) and, where the editor offers it, CDP. Suites: `boot`, `commands`, `drop`, `flows`, `multiwindow`, `runner`, `themes`, `ui`, plus the slow `cpu` and `expiry` (5 minutes), which run only with `OPENFILE_E2E_SLOW=1`. `npm run test:e2e -- ui drop` runs the named suites. The run prints a summary line and every skip with its reason, and exits non-zero if a test failed or none ran. Screenshots and `cpu-results.json` go to `out/e2e` (`OPENFILE_E2E_OUT`).
+- **Choosing the editor**, for both runners: `OPENFILE_EDITOR=<real binary>` (`OPENFILE_VAL_EXE` is an alias), else `OPENFILE_VSCODE_VERSION=<version|stable>` (downloaded into `.vscode-test`), else an installed VS Code, else the latest stable is downloaded. A command-line launcher script (`bin/code`, `bin/cursor`, `code.cmd`) returns before the editor runs anything: on macOS one inside `<Name>.app` is resolved to `Contents/MacOS/<Name>`, anywhere else it is refused (exit 2). Cursor: `/Applications/Cursor.app/Contents/MacOS/Cursor`.
+- **Skips, always with a printed reason:** suites that need CDP (`ui`, `themes`, `drop`, and the renderer budgets) on editors without it (Cursor); the slow suites without `OPENFILE_E2E_SLOW=1`; the Cursor wrapper test off macOS. The e2e peers never need multicast: they are loopback engines that the editor learns by Connect by IP (`127.0.0.1:<port>`), so a runner without multicast behaves the same. The runner prints whether multicast loopback works, for information only.
+- **CI commands** (Phase 6 writes the workflow; one job per OS, `npm ci` first, Node 20 or later):
+  - ubuntu-latest: `xvfb-run -a npm run test:integration`, then `xvfb-run -a npm run test:e2e`.
+  - macos-latest and windows-latest: `npm run test:integration`, then `npm run test:e2e`.
+  - Set `OPENFILE_VSCODE_VERSION=stable` on all three, so VS Code is downloaded and cached (`.vscode-test`) rather than looked up. Add `OPENFILE_VSCODE_VERSION=1.90.0` runs for the minimum supported version. The slow suites are for a nightly or manual job: `OPENFILE_E2E_SLOW=1 xvfb-run -a npm run test:e2e`. Upload `out/e2e` as an artifact.
 
 **Manual (owner):**
 - Two real machines on one Wi-Fi.

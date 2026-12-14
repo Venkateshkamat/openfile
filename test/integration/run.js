@@ -3,7 +3,8 @@
 //
 //   npm run test:integration                      # VS Code (the installed one, else the latest stable is downloaded)
 //   OPENFILE_EDITOR=/path/to/Editor node test/integration/run.js   # another editor binary (for example Cursor)
-//   OPENFILE_VSCODE_VERSION=1.90.0 node test/integration/run.js    # a specific VS Code version (downloaded)
+//   OPENFILE_VSCODE_VERSION=1.90.0 node test/integration/run.js    # a specific VS Code version (downloaded; "stable" = latest)
+// (OPENFILE_VAL_EXE is an alias of OPENFILE_EDITOR; the resolution lives in test/support/editor.js, shared with the e2e runner.)
 //
 // Everything lives under a temp directory (user-data-dir, extensions-dir, workspace), removed afterwards. The
 // real discovery port 41917 is never used: OPENFILE_DISCOVERY_PORT (honoured only with OPENFILE_TEST=1) is a
@@ -13,6 +14,7 @@ const os = require('node:os');
 const dgram = require('node:dgram');
 const path = require('node:path');
 const { runTests } = require('@vscode/test-electron');
+const { locateEditor } = require('../support/editor');
 
 const root = path.resolve(__dirname, '..', '..');
 
@@ -25,56 +27,6 @@ function freeUdpPort() {
       s.close(() => resolve(port));
     });
   });
-}
-
-function findInstalledVsCode() {
-  const candidates = {
-    darwin: ['/Applications/Visual Studio Code.app/Contents/MacOS/Code', '/Applications/Visual Studio Code.app/Contents/MacOS/Electron'],
-    win32: [path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Microsoft VS Code', 'Code.exe')],
-    linux: ['/usr/share/code/code', '/usr/bin/code'],
-  }[process.platform] || [];
-  return candidates.find((p) => p && fs.existsSync(p));
-}
-
-/**
- * OPENFILE_EDITOR must be the editor's real binary. A command-line launcher (Cursor's bin/cursor, VS Code's bin/code) is a
- * shell script that hands over to a running or new instance and exits at once, so the run would "pass" with nothing run.
- * On macOS a launcher inside <Name>.app is resolved to <Name>.app/Contents/MacOS/<Name>; anywhere else it is refused.
- */
-function resolveEditor(p) {
-  if (!p) return undefined;
-  const abs = path.resolve(p);
-  if (!fs.existsSync(abs)) {
-    console.error(`[integration] OPENFILE_EDITOR does not exist: ${abs}`);
-    process.exit(2);
-  }
-  let head = '';
-  try {
-    const fd = fs.openSync(abs, 'r');
-    const b = Buffer.alloc(2);
-    fs.readSync(fd, b, 0, 2, 0);
-    fs.closeSync(fd);
-    head = b.toString('latin1');
-  } catch {
-    /* unreadable: let the launch report it */
-  }
-  if (head !== '#!') return abs; // a real binary
-  const m = /^(.*?\.app)\//.exec(abs);
-  if (process.platform === 'darwin' && m) {
-    const dir = path.join(m[1], 'Contents', 'MacOS');
-    const name = path.basename(m[1], '.app');
-    const candidates = [name, ...(fs.existsSync(dir) ? fs.readdirSync(dir) : [])];
-    for (const c of candidates) {
-      const f = path.join(dir, c);
-      if (fs.existsSync(f)) {
-        console.log(`[integration] ${abs} is a command-line launcher; using the editor binary ${f}`);
-        return f;
-      }
-    }
-  }
-  console.error(`[integration] OPENFILE_EDITOR (${abs}) is a command-line launcher script: it returns before the editor runs anything.`);
-  console.error('[integration] Point it at the editor binary (on macOS: <Name>.app/Contents/MacOS/<Name>).');
-  process.exit(2);
 }
 
 async function main() {
@@ -105,12 +57,20 @@ async function main() {
       '--skip-release-notes',
       '--disable-telemetry',
       '--new-window',
+      // No desktop keyring on a headless Linux runner: use the basic password store so SecretStorage does not wait for D-Bus.
+      ...(process.platform === 'linux' ? ['--password-store=basic'] : []),
     ],
   };
-  const exe = resolveEditor(process.env.OPENFILE_EDITOR) || (process.env.OPENFILE_VSCODE_VERSION ? undefined : findInstalledVsCode());
-  if (exe) opts.vscodeExecutablePath = exe;
-  else opts.version = process.env.OPENFILE_VSCODE_VERSION || 'stable';
-  console.log(`[integration] editor: ${exe || `downloaded ${opts.version}`}, discovery port ${port}, profile ${tmp}`);
+  let located;
+  try {
+    located = await locateEditor('integration');
+  } catch (e) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    console.error(e && e.message ? e.message : e);
+    process.exit(e && e.exitCode ? e.exitCode : 1);
+  }
+  opts.vscodeExecutablePath = located.exe;
+  console.log(`[integration] editor: ${located.exe} (${located.source}), discovery port ${port}, profile ${tmp}`);
 
   let code = 0;
   try {

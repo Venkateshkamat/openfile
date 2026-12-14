@@ -1,11 +1,11 @@
-// Phase 4 validation (runs INSIDE the editor with the normal integration runner, so it also runs on VS Code 1.90.0
+// In-editor checks (run by the integration runner, so they also run on VS Code 1.90.0
 // and Cursor): manifest, runtime API availability, activation cost, hidden test hooks, settings schema.
 // It runs after 01..03 (name order) on the shared profile, so it does not assume a fresh profile.
 import assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { EXTENSION_ID, cmd, describePanel, until } from './helpers';
 
-describe('p4 validation (in editor): manifest and runtime APIs', function () {
+describe('in editor: manifest and runtime APIs', function () {
   this.timeout(60_000);
   const pkg = (): any => vscode.extensions.getExtension(EXTENSION_ID)!.packageJSON;
 

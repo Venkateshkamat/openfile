@@ -1,12 +1,12 @@
-// Phase 4 validation e2e: a request nobody answers expires after 5 minutes (spec section 1 / 7) and the UI follows.
-// Slow (about 5.5 minutes). Run:  npx mocha --no-config --timeout 900000 out/test/integration/suite/validation-e2e-expiry.test.js
+// e2e: a request nobody answers expires after 5 minutes (spec section 1 / 7) and the UI follows.
+// Slow (about 5.5 minutes): needs OPENFILE_E2E_SLOW=1. Run:  OPENFILE_E2E_SLOW=1 npm run test:e2e -- expiry
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, until } from './validation-launch';
-import { addPeer, startRig, suite } from './validation-fixture';
+import { sleep, until } from './launch';
+import { addPeer, slowSuite, startRig } from './fixture';
 
-suite('p4 validation e2e: request expiry (UI)', function () {
+slowSuite('e2e: request expiry (UI)', function () {
   this.timeout(900_000);
 
   it('an unanswered request disappears after 5 minutes (banner, status bar item), the sender is told, and a retry is answered busy', async () => {

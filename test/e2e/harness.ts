@@ -1,6 +1,6 @@
-// Validation harness (activated by a tiny stub extension the Phase 4 validation launcher loads next to OpenFile; NOT part of
+// Validation harness (activated by a tiny stub extension the e2e launcher loads next to OpenFile; NOT part of
 // the normal runner: it is not a *.test.js file). It runs inside an editor's extension host and exposes a tiny token-protected
-// HTTP command server on 127.0.0.1, so a plain Node process (validation-launch.ts) can drive the editor:
+// HTTP command server on 127.0.0.1, so a plain Node process (launch.ts) can drive the editor:
 //   POST /cmd   {id, args}   -> vscode.commands.executeCommand
 //   POST /eval  {code}       -> async function body with (vscode, require); returns JSON
 //   POST /shutdown           -> resolves run(), the editor exits
@@ -15,7 +15,7 @@ import * as vscode from 'vscode';
 const AsyncFunction = Object.getPrototypeOf(async () => undefined).constructor as new (...a: string[]) => (...a: unknown[]) => Promise<unknown>;
 
 function registryDir(): string | undefined {
-  if (process.env.OPENFILE_VAL_REG) return process.env.OPENFILE_VAL_REG;
+  if (process.env.OPENFILE_E2E_REG) return process.env.OPENFILE_E2E_REG;
   const f = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   return f ? path.join(path.dirname(f), 'reg') : undefined;
 }
@@ -26,7 +26,7 @@ function json(v: unknown): string {
 
 export function run(): Promise<void> {
   // "The panel is already open when OpenFile starts" (first-run test): the view container command exists before activation.
-  if (process.env.OPENFILE_VAL_OPEN_PANEL === '1') void Promise.resolve(vscode.commands.executeCommand('workbench.view.extension.openfile')).then(undefined, () => undefined);
+  if (process.env.OPENFILE_E2E_OPEN_PANEL === '1') void Promise.resolve(vscode.commands.executeCommand('workbench.view.extension.openfile')).then(undefined, () => undefined);
   return new Promise<void>((resolve) => {
     const token = crypto.randomBytes(16).toString('hex');
     const server = http.createServer((req, res) => {

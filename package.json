@@ -158,7 +158,8 @@
     "vscode:prepublish": "npm run package",
     "vsix": "vsce package",
     "icon": "node scripts/make-icon.js",
-    "test:integration": "npm run compile && npm run build:tests && node test/integration/run.js"
+    "test:integration": "npm run compile && npm run build:tests && node test/integration/run.js",
+    "test:e2e": "npm run compile && npm run build:tests && node test/e2e/run.js"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",

@@ -1,14 +1,14 @@
-// Phase 4 validation e2e: several windows of one profile share one leader (spec section 3). Prompts route to the
+// e2e: several windows of one profile share one leader (spec section 3). Prompts route to the
 // most recently focused window, status bar item in all windows, failover keeps state, dropped files from a client
 // window travel over IPC.
-// Run:  npx mocha --no-config --timeout 900000 out/test/integration/suite/validation-e2e-multiwindow.test.js
+// Run:  npm run test:e2e -- multiwindow
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, until, UI_RECORDER, type Win } from './validation-launch';
-import { addPeer, startRig, suite, type Rig } from './validation-fixture';
+import { sleep, until, UI_RECORDER, type Win } from './launch';
+import { addPeer, startRig, suite, type Rig } from './fixture';
 
-suite('p4 validation e2e: multi-window (VS Code)', function () {
+suite('e2e: multi-window (VS Code)', function () {
   this.timeout(900_000);
   let rig: Rig;
   let w1: Win;

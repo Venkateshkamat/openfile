@@ -1,14 +1,14 @@
-// Phase 4 validation e2e (node side): the rendered panel in a real VS Code with hostile peers, accessibility,
-// visibility/pausing, themes. Run:  npx mocha --no-config --timeout 600000 out/test/integration/suite/validation-e2e-ui.test.js
+// e2e: the rendered panel in a real VS Code with hostile peers, accessibility,
+// visibility/pausing. Run:  npm run test:e2e -- ui
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cdpConnect, evalInWebview, openfileSession, sleep, until, type CdpClient } from './validation-launch';
-import { addPeer, mkfiles, startRig, suite, type Rig } from './validation-fixture';
+import { cdpConnect, evalInWebview, openfileSession, sleep, until, type CdpClient } from './launch';
+import { ARTIFACTS, addPeer, cdpSuite, mkfiles, startRig, type Rig } from './fixture';
 
-export const SHOTS = process.env.OPENFILE_VAL_SHOTS || '/private/tmp/claude-501/s/335799484010/scratchpad/p4val/shots';
+const SHOTS = path.join(ARTIFACTS, 'shots');
 
-suite('p4 validation e2e: hostile peers, DOM, accessibility, pausing (VS Code)', function () {
+cdpSuite('e2e: hostile peers, DOM, accessibility, pausing (VS Code)', function () {
   this.timeout(600_000);
   let rig: Rig;
   let c: CdpClient;

@@ -1,13 +1,13 @@
-// Phase 4 validation e2e: themes (dark, light, high contrast, high contrast light). Screenshots of the whole
-// workbench go to OPENFILE_VAL_SHOTS and are inspected by a human/agent; legibility is also checked numerically.
-// Run:  npx mocha --no-config --timeout 600000 out/test/integration/suite/validation-e2e-themes.test.js
+// e2e: themes (dark, light, high contrast, high contrast light). Screenshots of the whole
+// workbench go to OPENFILE_E2E_OUT/shots and are inspected by a human/agent; legibility is also checked numerically.
+// Run:  npm run test:e2e -- themes
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { cdpConnect, evalInWebview, openfileSession, sleep, until, type CdpClient } from './validation-launch';
-import { addPeer, mkfiles, startRig, suite, type Rig } from './validation-fixture';
+import { cdpConnect, evalInWebview, openfileSession, sleep, until, type CdpClient } from './launch';
+import { ARTIFACTS, addPeer, cdpSuite, startRig, type Rig } from './fixture';
 
-const SHOTS = process.env.OPENFILE_VAL_SHOTS || '/private/tmp/claude-501/s/335799484010/scratchpad/p4val/shots';
+const SHOTS = path.join(ARTIFACTS, 'shots');
 const THEMES: Array<[string, string, string]> = [
   ['Default Dark Modern', 'dark', 'vscode-dark'],
   ['Default Light Modern', 'light', 'vscode-light'],
@@ -45,7 +45,7 @@ for (let n; (n = walker.nextNode()); ) {
 }
 return out;`;
 
-suite('p4 validation e2e: themes (VS Code)', function () {
+cdpSuite('e2e: themes (VS Code)', function () {
   this.timeout(600_000);
   let rig: Rig;
   let c: CdpClient;
@@ -74,7 +74,7 @@ suite('p4 validation e2e: themes (VS Code)', function () {
   it('[themes] name card in every theme: screenshots + contrast', async () => {
     for (const [name, tag, cls] of THEMES) {
       await setTheme(name, cls);
-      await shot(c, path.join(SHOTS, `p4-namecard-${tag}.png`));
+      await shot(c, path.join(SHOTS, `namecard-${tag}.png`));
       const rows = await evalInWebview<Array<{ text: string; ratio: number; size: number; gradient: boolean }>>(c, s, CONTRAST_JS);
       const low = rows.filter((r) => r.ratio < (r.size >= 18 ? 3 : 4.5) && !r.gradient);
       if (tag === 'hc' || tag === 'hcl') assert.deepEqual(low.map((r) => `${r.text} ${r.ratio}`), [], `${name}: text below WCAG AA`);
@@ -98,12 +98,12 @@ suite('p4 validation e2e: themes (VS Code)', function () {
     await until(async () => (await rig.w.describe(false)).banners.some((b: any) => b.kind === 'request'), 'the request banner', 30_000);
     for (const [name, tag, cls] of THEMES) {
       await setTheme(name, cls);
-      await shot(c, path.join(SHOTS, `p4-main-${tag}.png`));
+      await shot(c, path.join(SHOTS, `main-${tag}.png`));
       // keyboard focus ring on the first button
       await evalInWebview(c, s, `D.querySelector('button[data-act="decline"]').focus(); return 1;`);
       await c.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 }, s);
       await c.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 }, s);
-      await shot(c, path.join(SHOTS, `p4-main-${tag}-focus.png`));
+      await shot(c, path.join(SHOTS, `main-${tag}-focus.png`));
       const rows = await evalInWebview<Array<{ text: string; ratio: number; size: number; gradient: boolean }>>(c, s, CONTRAST_JS);
       const low = rows.filter((r) => r.ratio < (r.size >= 18 ? 3 : 4.5) && !r.gradient);
       if (tag === 'hc' || tag === 'hcl') assert.deepEqual(low.map((r) => `${r.text} ${r.ratio}`), [], `${name}: text below WCAG AA`);

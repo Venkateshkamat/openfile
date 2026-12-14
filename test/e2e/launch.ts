@@ -1,20 +1,108 @@
-// Node-side launcher for the Phase 4 validation tests (plain Node, NOT run inside the editor). Starts a real
-// VS Code / Cursor with a throwaway profile, the extension under development in test mode and the validation
-// harness (validation-harness.ts) as its "tests", then drives it over HTTP and, for VS Code, over CDP.
-import { spawn, type ChildProcess } from 'node:child_process';
+// Node-side launcher for the e2e tests (plain Node, NOT run inside the editor). Starts a real VS Code / Cursor with a
+// throwaway profile, the extension under development in test mode and a tiny second development extension that loads the
+// harness (harness.ts), then drives it over HTTP and, for VS Code, over CDP. Portable across macOS, Linux and Windows.
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import crypto from 'node:crypto';
 import dgram from 'node:dgram';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-export const ROOT = path.resolve(__dirname, '..', '..', '..', '..');
+export const ROOT = path.resolve(__dirname, '..', '..', '..'); // out/test/e2e -> the repository root
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-export const EDITORS = {
-  vscode: '/Applications/Visual Studio Code.app/Contents/MacOS/Code',
-  cursor: '/Applications/Cursor.app/Contents/MacOS/Cursor',
-} as const;
+/** Where every temp dir of an e2e run lives: the runner's own directory (so it can be removed and checked), else the OS temp dir. */
+export const TMP_BASE = (): string => process.env.OPENFILE_E2E_TMP || os.tmpdir();
+
+/**
+ * A new temp directory under TMP_BASE. Keep the paths short: VS Code puts a Unix socket (`<user-data-dir>/1.xxx-main.sock`) in
+ * the user data dir, and a Unix socket path is limited to about 104 bytes (macOS' /var/folders/... temp dir is already 50).
+ * On Windows the real (long) path is used, so short 8.3 names never differ from what a process command line shows.
+ */
+export function mkTmp(prefix: string): string {
+  const d = fs.mkdtempSync(path.join(TMP_BASE(), prefix));
+  return process.platform === 'win32' ? fs.realpathSync.native(d) : d;
+}
+
+/** Path equality as the OS sees it: real paths, and case-insensitive on Windows (VS Code reports `c:\` where Node says `C:\`). */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string): string => {
+    let r = path.resolve(p);
+    try {
+      r = fs.realpathSync.native(r);
+    } catch {
+      /* not there (yet) */
+    }
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return norm(a) === norm(b);
+}
+
+const lc = (s: string): string => (process.platform === 'win32' ? s.toLowerCase() : s);
+
+/** Every process (pid, command line) on this machine. ps on macOS/Linux, PowerShell (CIM) on Windows. Empty if the tool is missing. */
+export function listProcesses(): Array<{ pid: number; cmd: string }> {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '$ErrorActionPreference = "SilentlyContinue"; Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId)`t$($_.CommandLine)" }'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+      return out
+        .split(/\r?\n/)
+        .map((l) => {
+          const i = l.indexOf('\t');
+          return { pid: Number(l.slice(0, i)), cmd: l.slice(i + 1) };
+        })
+        .filter((x) => Number.isInteger(x.pid) && x.pid > 0);
+    }
+    const out = execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    return out
+      .split('\n')
+      .map((l) => {
+        const m = /^\s*(\d+)\s+(.*)$/.exec(l);
+        return m ? { pid: Number(m[1]), cmd: m[2]! } : undefined;
+      })
+      .filter((x): x is { pid: number; cmd: string } => !!x);
+  } catch {
+    return [];
+  }
+}
+
+/** Pids whose command line mentions `dir` (this process excluded). Only ever used with a temp directory this run created. */
+export function pidsMatching(dir: string): number[] {
+  const needle = lc(dir);
+  return listProcesses()
+    .filter((p) => p.pid !== process.pid && lc(p.cmd).includes(needle))
+    .map((p) => p.pid);
+}
+
+export function killPid(pid: number, sig: 'SIGTERM' | 'SIGKILL'): void {
+  try {
+    if (process.platform === 'win32') execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    else process.kill(pid, sig);
+  } catch {
+    /* already gone */
+  }
+}
+
+/** Kills every process whose command line mentions `dir`: SIGTERM, then SIGKILL. Returns how many it had to kill. */
+export function killMatching(dir: string): number {
+  let n = 0;
+  for (const sig of ['SIGTERM', 'SIGKILL'] as const) {
+    const pids = pidsMatching(dir);
+    if (pids.length === 0) break;
+    n = Math.max(n, pids.length);
+    for (const pid of pids) killPid(pid, sig);
+    const t0 = Date.now();
+    while (Date.now() - t0 < 1500 && pidsMatching(dir).length > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+  return n;
+}
+
+/** Every Editor that is running now, so the runner can kill them when it is interrupted. */
+export const LIVE_EDITORS = new Set<Editor>();
+export function killAllEditors(): void {
+  for (const e of LIVE_EDITORS) killMatching(e.root);
+}
 
 export function freeUdpPort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -149,10 +237,13 @@ export class Editor {
 
   constructor(opts: LaunchOptions) {
     this.opts = opts;
-    this.root = fs.mkdtempSync(path.join(os.tmpdir(), 'ofval-'));
+    this.root = mkTmp('ofv-');
     this.userData = path.join(this.root, 'user-data');
     this.extensionsDir = path.join(this.root, 'extensions');
     this.registry = path.join(this.root, 'reg');
+    if (process.platform !== 'win32' && Buffer.byteLength(path.join(this.userData, '1.999-main.sock')) > 100) {
+      throw new Error(`the temp path ${this.userData} is too long for the editor's IPC socket (about 104 bytes at most): set OPENFILE_E2E_TMP to a shorter directory`);
+    }
     fs.mkdirSync(path.join(this.userData, 'User'), { recursive: true });
     fs.mkdirSync(this.extensionsDir, { recursive: true });
     fs.mkdirSync(this.registry, { recursive: true });
@@ -161,7 +252,7 @@ export class Editor {
   env(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const k of Object.keys(env)) if (k.startsWith('VSCODE_') || k === 'ELECTRON_RUN_AS_NODE' || k.startsWith('OPENFILE_')) delete env[k];
-    env.OPENFILE_VAL_REG = this.registry;
+    env.OPENFILE_E2E_REG = this.registry;
     if (this.opts.testMode !== false) {
       env.OPENFILE_TEST = '1';
       env.OPENFILE_DISCOVERY_PORT = String(this.discoveryPort);
@@ -184,7 +275,11 @@ export class Editor {
       '--skip-release-notes',
       '--disable-telemetry',
       '--no-sandbox',
+      '--disable-gpu-sandbox',
+      '--disable-updates',
       '--new-window',
+      // A headless Linux runner has no desktop keyring: use the basic password store so SecretStorage does not wait for D-Bus.
+      ...(process.platform === 'linux' ? ['--password-store=basic'] : []),
       ...(this.opts.extraArgs ?? []),
     ];
     if (this.cdpPort) a.push(`--remote-debugging-port=${this.cdpPort}`);
@@ -205,7 +300,7 @@ export class Editor {
     fs.writeFileSync(path.join(this.harnessExt, 'package.json'), JSON.stringify({ name: 'ofval-harness', publisher: 'val', version: '0.0.1', engines: { vscode: '^1.90.0' }, main: './extension.js', activationEvents: ['*'], extensionKind: ['ui'] }));
     fs.writeFileSync(
       path.join(this.harnessExt, 'extension.js'),
-      `exports.activate = () => { void require(${JSON.stringify(path.join(ROOT, 'out', 'test', 'integration', 'suite', 'validation-harness.js'))}).run(); };\n`,
+      `exports.activate = () => { void require(${JSON.stringify(path.join(ROOT, 'out', 'test', 'e2e', 'harness.js'))}).run(); };\n`,
     );
     const settings = {
       'telemetry.telemetryLevel': 'off',
@@ -222,6 +317,7 @@ export class Editor {
     fs.writeFileSync(path.join(this.userData, 'User', 'settings.json'), JSON.stringify(settings, null, 2));
     const folder = this.newFolder();
     this.proc = spawn(this.opts.exe, this.args(folder), { env: this.env(), stdio: ['ignore', 'pipe', 'pipe'], cwd: this.root });
+    LIVE_EDITORS.add(this);
     this.proc.stdout?.on('data', (d: Buffer) => (this.log += d.toString('utf8')));
     this.proc.stderr?.on('data', (d: Buffer) => (this.log += d.toString('utf8')));
     return this.waitWindow(folder);
@@ -250,7 +346,7 @@ export class Editor {
         for (const f of fs.readdirSync(this.registry)) {
           if (this.seenRegs.has(f)) continue;
           const r = JSON.parse(fs.readFileSync(path.join(this.registry, f), 'utf8')) as Registry;
-          if (r.folder && fs.realpathSync(r.folder) === fs.realpathSync(old.folder)) {
+          if (r.folder && samePath(r.folder, old.folder)) {
             this.seenRegs.add(f);
             return r;
           }
@@ -274,7 +370,7 @@ export class Editor {
         for (const f of fs.readdirSync(this.registry)) {
           if (this.seenRegs.has(f)) continue;
           const r = JSON.parse(fs.readFileSync(path.join(this.registry, f), 'utf8')) as Registry;
-          if (r.folder && path.resolve(r.folder) !== path.resolve(folder) && fs.realpathSync(r.folder) !== fs.realpathSync(folder)) continue;
+          if (r.folder && !samePath(r.folder, folder)) continue;
           this.seenRegs.add(f);
           return r;
         }
@@ -292,16 +388,7 @@ export class Editor {
 
   /** The main process (and every child) belongs to this editor iff its command line mentions our temp root. */
   pids(): number[] {
-    try {
-      const out = require('node:child_process').execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }) as string;
-      return out
-        .split('\n')
-        .filter((l) => l.includes(this.root))
-        .map((l) => Number(l.trim().split(/\s+/)[0]))
-        .filter((n) => Number.isInteger(n) && n !== process.pid);
-    } catch {
-      return [];
-    }
+    return pidsMatching(this.root);
   }
 
   /** Closes every window and process but keeps the profile, then starts again with the same user data dir. */
@@ -323,15 +410,10 @@ export class Editor {
     for (const sig of ['SIGTERM', 'SIGKILL'] as const) {
       const pids = this.pids();
       if (pids.length === 0) break;
-      for (const pid of pids) {
-        try {
-          process.kill(pid, sig);
-        } catch {
-          /* gone */
-        }
-      }
+      for (const pid of pids) killPid(pid, sig);
       await sleep(1000);
     }
+    LIVE_EDITORS.delete(this);
     if (!keepProfile && !this.opts.keepRoot) fs.rmSync(this.root, { recursive: true, force: true });
   }
 }
@@ -346,39 +428,112 @@ export interface CdpClient {
   close(): void;
 }
 
+/**
+ * A minimal RFC 6455 client (text frames only) so CDP works on every Node version CI may use: the global WebSocket only exists
+ * from Node 22.
+ */
+function wsConnect(url: string, onText: (s: string) => void, onClose: () => void): Promise<{ send(s: string): void; close(): void }> {
+  return new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const key = crypto.randomBytes(16).toString('base64');
+    const req = http.request({ host: u.hostname, port: u.port, path: u.pathname + u.search, headers: { Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Key': key, 'Sec-WebSocket-Version': '13' } });
+    req.on('error', reject);
+    req.on('response', (res) => reject(new Error(`cdp ws upgrade refused: HTTP ${res.statusCode}`)));
+    req.on('upgrade', (res, socket, head) => {
+      let buf: Buffer = head.length ? Buffer.from(head) : Buffer.alloc(0);
+      let msg: Buffer[] = [];
+      const frame = (op: number, payload: Buffer): Buffer => {
+        const mask = crypto.randomBytes(4);
+        const n = payload.length;
+        const hdr = n < 126 ? Buffer.from([0x80 | op, 0x80 | n]) : n < 65536 ? Buffer.from([0x80 | op, 0x80 | 126, n >> 8, n & 255]) : (() => { const h = Buffer.alloc(10); h[0] = 0x80 | op; h[1] = 0x80 | 127; h.writeBigUInt64BE(BigInt(n), 2); return h; })();
+        const body = Buffer.alloc(n);
+        for (let i = 0; i < n; i++) body[i] = payload[i]! ^ mask[i & 3]!;
+        return Buffer.concat([hdr, mask, body]);
+      };
+      const pump = (): void => {
+        for (;;) {
+          if (buf.length < 2) return;
+          const fin = (buf[0]! & 0x80) !== 0;
+          const op = buf[0]! & 0x0f;
+          let len = buf[1]! & 0x7f;
+          let off = 2;
+          if (len === 126) {
+            if (buf.length < 4) return;
+            len = buf.readUInt16BE(2);
+            off = 4;
+          } else if (len === 127) {
+            if (buf.length < 10) return;
+            len = Number(buf.readBigUInt64BE(2));
+            off = 10;
+          }
+          if (buf.length < off + len) return;
+          const payload = buf.subarray(off, off + len);
+          buf = buf.subarray(off + len);
+          if (op === 0x8) {
+            socket.end();
+            return;
+          }
+          if (op === 0x9) socket.write(frame(0xa, Buffer.from(payload)));
+          else if (op === 0x1 || op === 0x0) {
+            msg.push(Buffer.from(payload));
+            if (fin) {
+              const text = Buffer.concat(msg).toString('utf8');
+              msg = [];
+              onText(text);
+            }
+          }
+        }
+      };
+      socket.on('data', (d: Buffer) => {
+        buf = Buffer.concat([buf, d]);
+        pump();
+      });
+      socket.on('close', onClose);
+      socket.on('error', () => undefined);
+      pump();
+      resolve({
+        send: (s) => void socket.write(frame(0x1, Buffer.from(s, 'utf8'))),
+        close: () => void socket.end(frame(0x8, Buffer.alloc(0))),
+      });
+    });
+    req.end();
+  });
+}
+
 export async function cdpConnect(port: number): Promise<CdpClient> {
   const ver = (await (await fetch(`http://127.0.0.1:${port}/json/version`)).json()) as { webSocketDebuggerUrl: string };
-  const WS = (globalThis as any).WebSocket as new (url: string) => any;
-  return new Promise<CdpClient>((resolve, reject) => {
-    const ws = new WS(ver.webSocketDebuggerUrl);
-    let id = 0;
-    const pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
-    const handlers: Array<(m: any) => void> = [];
-    ws.onmessage = (e: { data: string }) => {
-      const msg = JSON.parse(e.data);
+  let id = 0;
+  const pending = new Map<number, { res: (v: any) => void; rej: (e: Error) => void }>();
+  const handlers: Array<(m: any) => void> = [];
+  const ws = await wsConnect(
+    ver.webSocketDebuggerUrl,
+    (text) => {
+      const msg = JSON.parse(text);
       if (msg.id && pending.has(msg.id)) {
         const p = pending.get(msg.id)!;
         pending.delete(msg.id);
         if (msg.error) p.rej(new Error(`${msg.error.code} ${msg.error.message}`));
         else p.res(msg.result);
       } else if (msg.method) for (const h of handlers) h(msg);
-    };
-    ws.onerror = () => reject(new Error('cdp ws error'));
-    ws.onopen = () =>
-      resolve({
-        send(method, params = {}, sessionId) {
-          const myId = ++id;
-          ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) }));
-          return new Promise((res, rej) => pending.set(myId, { res, rej }));
-        },
-        on(h) {
-          handlers.push(h);
-        },
-        close() {
-          ws.close();
-        },
-      });
-  });
+    },
+    () => {
+      for (const p of pending.values()) p.rej(new Error('cdp connection closed'));
+      pending.clear();
+    },
+  );
+  return {
+    send(method, params = {}, sessionId) {
+      const myId = ++id;
+      ws.send(JSON.stringify({ id: myId, method, params, ...(sessionId ? { sessionId } : {}) }));
+      return new Promise((res, rej) => pending.set(myId, { res, rej }));
+    },
+    on(h) {
+      handlers.push(h);
+    },
+    close() {
+      ws.close();
+    },
+  };
 }
 
 export async function webviewTargets(c: CdpClient): Promise<Array<{ targetId: string; url: string }>> {

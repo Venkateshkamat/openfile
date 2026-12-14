@@ -1,18 +1,16 @@
-// Phase 4 validation e2e: transfer flows through the UI: cancel at every stage (sender and receiver), decline +
+// e2e: transfer flows through the UI: cancel at every stage (sender and receiver), decline +
 // cooldown wording, withdrawal when the sender cancels, "That request is no longer pending.", expiry.
-// Run:  npx mocha --no-config --timeout 900000 out/test/integration/suite/validation-e2e-flows.test.js
+// Run:  npm run test:e2e -- flows
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { HeadlessPeer } from '../../peer/peer';
-import { sleep, until } from './validation-launch';
-import { addPeer, startRig, suite, type Rig } from './validation-fixture';
+import type { HeadlessPeer } from '../peer/peer';
+import { sleep, until } from './launch';
+import { addPeer, sparse, startRig, suite, type Rig } from './fixture';
 
-const sparse = (p: string, n: number): string => (execFileSync('truncate', ['-s', String(n), p]), p);
 const names = (d: string): string[] => (fs.existsSync(d) ? fs.readdirSync(d) : []);
 
-suite('p4 validation e2e: transfer flows (UI)', function () {
+suite('e2e: transfer flows (UI)', function () {
   this.timeout(900_000);
   let rig: Rig;
   let fresh: HeadlessPeer;

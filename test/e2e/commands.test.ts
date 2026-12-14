@@ -1,12 +1,12 @@
-// Phase 4 validation e2e: the user commands (spec section 8 "Commands") in unnamed / off states, Send Files…
+// e2e: the user commands (spec section 8 "Commands") in unnamed / off states, Send Files…
 // quick pick behaviour, Connect by IP validation, Change Name, Explorer entry. The dialog APIs are replaced
 // in the extension host (UI_RECORDER) so the tests can read every message and answer every prompt.
-// Run:  npx mocha --no-config --timeout 600000 out/test/integration/suite/validation-e2e-commands.test.js
+// Run:  npm run test:e2e -- commands
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, until, UI_RECORDER } from './validation-launch';
-import { addPeer, startRig, suite, type Rig } from './validation-fixture';
+import { sleep, until, UI_RECORDER } from './launch';
+import { addPeer, startRig, suite, type Rig } from './fixture';
 
 interface Msg {
   id: number;
@@ -21,7 +21,7 @@ const run = (rig: Rig, id: string, ...args: unknown[]): Promise<unknown> =>
   rig.w.eval(`globalThis.__run = vscode.commands.executeCommand(${JSON.stringify(id)}, ...${JSON.stringify(args)}); return 1;`);
 const lastMsg = async (rig: Rig, re: RegExp, after = 0): Promise<Msg> => until(async () => (await msgs(rig)).slice(after).find((m) => re.test(m.message)), `message ${re}`, 10_000);
 
-suite('p4 validation e2e: commands in unnamed / off states (VS Code)', function () {
+suite('e2e: commands in unnamed / off states (VS Code)', function () {
   this.timeout(300_000);
 
   it('[unnamed] every network command explains and offers "Set Name", which opens the name card; Change Name opens the card directly', async () => {
@@ -88,7 +88,7 @@ suite('p4 validation e2e: commands in unnamed / off states (VS Code)', function 
   });
 });
 
-suite('p4 validation e2e: Send Files… quick pick, Connect by IP, Change Name, Explorer (VS Code)', function () {
+suite('e2e: Send Files… quick pick, Connect by IP, Change Name, Explorer (VS Code)', function () {
   this.timeout(300_000);
   let rig: Rig;
   before(async () => {

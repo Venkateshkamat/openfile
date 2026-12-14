@@ -1,13 +1,9 @@
-// Phase 4 validation (node side, launches real editors via validation-launch.ts; skipped inside an editor).
-// Run:  npx mocha --no-config --timeout 300000 out/test/integration/suite/validation-e2e-boot.test.js
+// e2e (node side, launches real editors via launch.ts). Run: npm run test:e2e -- boot
 // Covers: the first-run notification (fresh profile, panel already open, two windows, restart), test-mode gating.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { Editor, EDITORS, cdpConnect, evalInWebview, openfileSession, sleep, until, type Win } from './validation-launch';
-
-const IN_EDITOR = !!process.env.OPENFILE_IT_TMP;
-const suite = IN_EDITOR ? describe.skip : describe;
-const EXE = process.env.OPENFILE_VAL_EXE || EDITORS.vscode;
+import { Editor, cdpConnect, evalInWebview, openfileSession, sleep, until, type Win } from './launch';
+import { EXE, HAS_CDP, skipWith, suite } from './fixture';
 
 interface Rec {
   id: number;
@@ -17,9 +13,31 @@ interface Rec {
   answered?: string;
 }
 const FIRST_RUN = 'Set your name to start sharing';
+/**
+ * Runs in the extension host: the UDP sockets of that process, with the first tool that exists (lsof on macOS/Linux, ss on Linux,
+ * netstat on Windows). `tool` is null when none can be run, so the check never passes vacuously.
+ */
+const UDP_SOCKETS_JS = `
+const cp = require('node:child_process');
+const pid = process.pid;
+const run = (cmd, args, okStatuses) => {
+  try { return cp.execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+  catch (e) { return e && typeof e.status === 'number' && okStatuses.includes(e.status) ? String(e.stdout || '') : null; }
+};
+if (process.platform === 'win32') {
+  const out = run('netstat', ['-ano', '-p', 'UDP'], []);
+  if (out !== null) return { tool: 'netstat', out: out.split(/\\r?\\n/).filter((l) => l.trim().split(/\\s+/).pop() === String(pid)).join('\\n') };
+  return { tool: null, out: '' };
+}
+const lsof = run('lsof', ['-nP', '-a', '-p', String(pid), '-i', 'UDP'], [1]); // lsof exits 1 when nothing matches
+if (lsof !== null) return { tool: 'lsof', out: lsof };
+const ss = run('ss', ['-H', '-uanp'], []);
+if (ss !== null) return { tool: 'ss', out: ss.split('\\n').filter((l) => l.includes('pid=' + pid + ',')).join('\\n') };
+return { tool: null, out: '' };`;
+
 const notes = (w: Win): Promise<Rec[]> => w.cmd<Rec[]>('openfile.test.notifications');
 
-suite('p4 validation e2e: first run (spec section 1)', function () {
+suite('e2e: first run (spec section 1)', function () {
   this.timeout(300_000);
   let ed: Editor;
   after(async () => {
@@ -28,7 +46,7 @@ suite('p4 validation e2e: first run (spec section 1)', function () {
   });
 
   it('[first-run] fresh profile, panel already open, two windows: exactly one notification, with a Set Name button that opens the name card; never again after a restart', async () => {
-    ed = new Editor({ exe: EXE, cdp: !/Cursor/.test(EXE), env: { OPENFILE_VAL_OPEN_PANEL: '1' }, keepRoot: true });
+    ed = new Editor({ exe: EXE, cdp: HAS_CDP, env: { OPENFILE_E2E_OPEN_PANEL: '1' }, keepRoot: true });
     const w1 = await ed.start();
     await until(async () => (await w1.info()).phase === 'running', 'engine running', 60_000);
     // Give the first-run logic time to fire (it waits for a focused target window).
@@ -75,10 +93,10 @@ suite('p4 validation e2e: first run (spec section 1)', function () {
   });
 });
 
-suite('p4 validation e2e: test hooks are absent without OPENFILE_TEST=1 (spec section 8)', function () {
+suite('e2e: test hooks are absent without OPENFILE_TEST=1 (spec section 8)', function () {
   this.timeout(180_000);
   for (const value of [undefined, '0', 'true', ' 1', 'yes']) {
-    it(`OPENFILE_TEST=${JSON.stringify(value)} registers no openfile.test.* command and ignores OPENFILE_DISCOVERY_PORT`, async () => {
+    it(`OPENFILE_TEST=${JSON.stringify(value)} registers no openfile.test.* command and ignores OPENFILE_DISCOVERY_PORT`, async function () {
       const ed = new Editor({ exe: EXE, testMode: false, env: { ...(value !== undefined ? { OPENFILE_TEST: value } : {}), OPENFILE_DISCOVERY_PORT: '45999' } });
       try {
         const w = await ed.start();
@@ -87,8 +105,9 @@ suite('p4 validation e2e: test hooks are absent without OPENFILE_TEST=1 (spec se
         for (const c of ['openfile.open', 'openfile.sendFiles', 'openfile.changeName', 'openfile.toggleDiscoverable', 'openfile.connectByIp', 'openfile.sendFromExplorer']) assert.ok(all.includes(c), c);
         // An unnamed profile opens no sockets at all: neither the override port nor the real one.
         await sleep(3000);
-        const lsof = await w.eval<string>(`return require('node:child_process').execSync('lsof -nP -a -p ' + process.pid + ' -i UDP || true', {encoding:'utf8'});`);
-        assert.ok(!/45999|41917/.test(lsof), `unnamed profile has UDP sockets: ${lsof}`);
+        const sockets = await w.eval<{ tool: string | null; out: string }>(UDP_SOCKETS_JS);
+        if (!sockets.tool) skipWith(this, 'test hooks absent without OPENFILE_TEST=1 (UDP socket check)', 'none of lsof, ss or netstat is available to list the extension host\'s UDP sockets');
+        assert.ok(!/45999|41917/.test(sockets.out), `unnamed profile has UDP sockets (${sockets.tool}): ${sockets.out}`);
       } finally {
         await ed.stop();
       }
