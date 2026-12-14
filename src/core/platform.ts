@@ -49,28 +49,43 @@ export function createExec(scheduler?: Scheduler): ExecFn {
     new Promise((resolve, reject) => {
       let settled = false;
       let timer: TimerHandle | undefined;
+      let child: ReturnType<typeof execFile> | undefined;
+      /** Kill the child for good and stop waiting on it: SIGKILL cannot be ignored, and closing our ends of its pipes
+       * means a grandchild that keeps stdout open cannot hold the `close` event (and with it any callback) hostage. */
+      const reap = (): void => {
+        try {
+          child?.kill('SIGKILL');
+        } catch {
+          /* already gone */
+        }
+        child?.stdout?.destroy();
+        child?.stderr?.destroy();
+        child?.stdin?.destroy();
+      };
       const finish = (fn: () => void): void => {
         if (settled) return;
         settled = true;
         timer?.cancel();
         fn();
       };
-      const child = execFile(
-        file,
-        [...args],
-        { timeout: opts.timeoutMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 1024 * 1024 },
-        (err, stdout, stderr) => finish(() => (err ? reject(err) : resolve({ stdout: String(stdout), stderr: String(stderr) }))),
-      );
+      // The timer is armed BEFORE the spawn, so nothing about the child (a slow fork, a stuck exit) can delay the deadline.
       timer = (scheduler ?? new RealScheduler()).timeout(opts.timeoutMs, () =>
         finish(() => {
-          try {
-            child.kill('SIGKILL');
-          } catch {
-            /* already gone */
-          }
+          reap();
           reject(new Error(`${file} did not finish within ${opts.timeoutMs} ms`));
         }),
       );
+      try {
+        child = execFile(
+          file,
+          [...args],
+          { timeout: opts.timeoutMs, killSignal: 'SIGKILL', windowsHide: true, maxBuffer: 1024 * 1024 },
+          (err, stdout, stderr) => finish(() => (err ? reject(err) : resolve({ stdout: String(stdout), stderr: String(stderr) }))),
+        );
+        if (settled) reap();
+      } catch (e) {
+        finish(() => reject(e));
+      }
     });
 }
 
