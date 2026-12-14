@@ -335,7 +335,8 @@ export type NoticeWarning =
 export type Notice =
   /** Show the one-time "Set your name to start sharing" notification, in this window only. */
   | { kind: 'first-run'; windowId: string }
-  | { kind: 'warning'; code: NoticeWarning; message: string }
+  /** `windowId`: the window to tell (the most recently focused one, the same rule prompts use). Absent when no window is attached yet. */
+  | { kind: 'warning'; code: NoticeWarning; message: string; windowId?: string }
   /** A new request: show the banner / native notification in `windowId` (panel not visible there). */
   | { kind: 'incoming'; promptId: string; windowId: string }
   /** The request was answered, expired, or its sender left: clear it everywhere. */

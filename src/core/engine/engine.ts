@@ -1971,7 +1971,8 @@ export class Engine {
     const had = this.warnings.get(code);
     if (had && had.message === message) return;
     this.warnings.set(code, { code, message, at: this.scheduler.now() });
-    this.notice({ kind: 'warning', code, message });
+    const windowId = this.windows.target();
+    this.notice({ kind: 'warning', code, message, ...(windowId !== undefined ? { windowId } : {}) });
     this.markDirty();
   }
 

@@ -243,6 +243,19 @@ export class RpcServer {
 
   private onEngineEvent(e: EngineEvent): void {
     if (this.disposed) return;
+    if (e.type === 'notice') {
+      // A notice may refer to snapshot content ("incoming" names a prompt, "transfer-result" a history entry), and state
+      // events are throttled: forwarded at once, a notice would reach a client window BEFORE the state it talks about.
+      // The engine raises a notice just before it marks its state dirty, so wait one microtask, emit the pending state
+      // (every session gets it, in order), and only then forward the notice. A notice is never ahead of its state.
+      const notice = e.notice;
+      queueMicrotask(() => {
+        if (this.disposed) return;
+        this.engine.flushNow();
+        this.forwardNotice(notice);
+      });
+      return;
+    }
     for (const s of [...this.sessions]) {
       if (!s.handle || s.peer.closed) continue;
       if (e.type === 'state') {
@@ -252,12 +265,17 @@ export class RpcServer {
         if (Object.keys(changed).length === 0) continue;
         s.lastRev = e.snapshot.rev;
         this.tell(s, EVT_DOWN.state, { rev: e.snapshot.rev, base, sections: changed });
-      } else if (e.type === 'progress') {
-        this.tell(s, EVT_DOWN.progress, { transferId: e.transferId, bytes: e.bytes, totalBytes: e.totalBytes });
       } else {
-        this.tell(s, EVT_DOWN.notice, e.notice);
-        this.onNotice(s, e.notice);
+        this.tell(s, EVT_DOWN.progress, { transferId: e.transferId, bytes: e.bytes, totalBytes: e.totalBytes });
       }
+    }
+  }
+
+  private forwardNotice(n: Notice): void {
+    for (const s of [...this.sessions]) {
+      if (!s.handle || s.peer.closed) continue;
+      this.tell(s, EVT_DOWN.notice, n);
+      this.onNotice(s, n);
     }
   }
 
