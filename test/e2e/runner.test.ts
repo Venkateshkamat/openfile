@@ -38,7 +38,7 @@ suite('e2e: integration runner on Cursor', function () {
       assert.match(out, /command-line launcher/);
       assert.ok(!/\d+ passing/.test(out), out);
     } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });

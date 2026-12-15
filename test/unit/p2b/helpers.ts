@@ -78,7 +78,7 @@ export function makeTmp(label = 'ofp2b'): string {
 }
 
 export function cleanupTmp(): void {
-  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 /** Keys ending in '/' are directories; other keys are files with the given content. */

@@ -22,7 +22,7 @@ export function makeTmp(label = 'ofc'): string {
 
 export async function cleanup(): Promise<void> {
   for (const p of peers.splice(0)) await p.stop().catch(() => undefined);
-  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 export const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');

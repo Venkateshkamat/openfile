@@ -42,7 +42,7 @@ suite('e2e: first run (spec section 1)', function () {
   let ed: Editor;
   after(async () => {
     await ed?.stop();
-    if (ed) fs.rmSync(ed.root, { recursive: true, force: true }); // keepRoot: the profile was reused across a restart
+    if (ed) fs.rmSync(ed.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); // keepRoot: the profile was reused across a restart
   });
 
   it('[first-run] fresh profile, panel already open, two windows: exactly one notification, with a Set Name button that opens the name card; never again after a restart', async () => {

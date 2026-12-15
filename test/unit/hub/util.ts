@@ -37,7 +37,7 @@ export function makeSandbox(label = 'ofh'): Sandbox {
     run,
     home,
     env: { env: {}, tmpdir: () => run, homedir: () => home },
-    cleanup: () => fs.rmSync(root, { recursive: true, force: true }),
+    cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 

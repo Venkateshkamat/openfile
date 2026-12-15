@@ -271,7 +271,7 @@ describe('p2a-validation identity: MAX_PINNED cap and persistence failures', () 
       assert.equal(errors.length, 0, 'persistence failed for the valid pin as well');
       assert.deepEqual(st.pinned.map((p) => p.id), [id(1)]);
     } finally {
-      await fsp.rm(dir, { recursive: true, force: true });
+      await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -320,7 +320,7 @@ describe('p2a-validation keystore: transitions with fake secrets (spec section 3
     sched = new FakeScheduler();
   });
   afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const mk = (secrets: SecretsAdapter, record: KeyStoreRecord, over: { fs?: KeyFs } = {}): KeyStore =>
@@ -395,7 +395,7 @@ describe('p2a-validation keystore: transitions with fake secrets (spec section 3
         assert.equal(ks.takeFileWarning(), true);
         assert.equal(ks.takeFileWarning(), false, 'one-time');
       } finally {
-        await fsp.rm(d2, { recursive: true, force: true });
+        await fsp.rm(d2, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       }
     }
   });

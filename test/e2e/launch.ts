@@ -414,7 +414,7 @@ export class Editor {
       await sleep(1000);
     }
     LIVE_EDITORS.delete(this);
-    if (!keepProfile && !this.opts.keepRoot) fs.rmSync(this.root, { recursive: true, force: true });
+    if (!keepProfile && !this.opts.keepRoot) fs.rmSync(this.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 

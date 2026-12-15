@@ -43,7 +43,7 @@ describe('OpenFile dropped files over the pull path (headless peer)', function (
 
   after(async () => {
     await peer?.stop();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('stages dropped files, sends them to a peer, and every byte arrives', async () => {

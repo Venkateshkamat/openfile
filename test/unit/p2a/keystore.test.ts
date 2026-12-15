@@ -50,7 +50,7 @@ beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'openfile-keystore-'));
 });
 afterEach(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 function mk(secrets = new Secrets(), record = new Record()) {
@@ -292,7 +292,7 @@ describe('p2a keystore (spec section 3.6)', () => {
   it('a key file that cannot be written -> failed/io', async () => {
     const { ks, secrets } = mk();
     secrets.getMode = 'error';
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     fs.writeFileSync(dir, 'a file where the storage directory should be');
     const st = await ks.load();
     assert.equal(st.state, 'failed');

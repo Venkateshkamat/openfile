@@ -557,7 +557,7 @@ export async function runCli(argv: readonly string[], env: NodeJS.ProcessEnv, io
     quitting = true;
     await peer.stop().catch(() => undefined);
     // a storage dir the CLI made itself holds an identity key: it does not outlive the process
-    if (createdStorage) fs.rmSync(storage, { recursive: true, force: true });
+    if (createdStorage) fs.rmSync(storage, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     io.exit(code);
   };
 

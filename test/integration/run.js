@@ -65,7 +65,7 @@ async function main() {
   try {
     located = await locateEditor('integration');
   } catch (e) {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     console.error(e && e.message ? e.message : e);
     process.exit(e && e.exitCode ? e.exitCode : 1);
   }
@@ -93,7 +93,7 @@ async function main() {
     console.error('[integration] failed:', e && e.message ? e.message : e);
     code = 1;
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
   process.exit(code);
 }

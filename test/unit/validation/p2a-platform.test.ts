@@ -409,7 +409,7 @@ describe('p2a-validation platform: marking received files (spec section 7 Markin
         assert.equal(leaked, false, 'shell injection created ' + m);
       }
     } finally {
-      await fsp.rm(root, { recursive: true, force: true });
+      await fsp.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 

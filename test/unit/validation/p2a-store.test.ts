@@ -73,7 +73,7 @@ describe('p2a-validation store (spec section 3.5)', () => {
     file = path.join(dir, STATE_FILE);
   });
   afterEach(async () => {
-    await fsp.rm(dir, { recursive: true, force: true });
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const open = async (opts: Partial<ConstructorParameters<typeof StateStore>[0]> = {}): Promise<StateStore> => {
@@ -223,7 +223,7 @@ describe('p2a-validation store (spec section 3.5)', () => {
     it('re-creates the storage directory if it vanished between writes', async () => {
       const s = await open();
       await s.setName('A');
-      await fsp.rm(dir, { recursive: true, force: true });
+      await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
       await s.setName('B');
       assert.equal(JSON.parse(await fsp.readFile(file, 'utf8')).name, 'B');
     });
@@ -369,7 +369,7 @@ describe('p2a-validation store (spec section 3.5)', () => {
           const disk = JSON.parse(await fsp.readFile(path.join(d, STATE_FILE), 'utf8')).name as string;
           if (disk !== st.name) lost.push(hops);
         } finally {
-          await fsp.rm(d, { recursive: true, force: true });
+          await fsp.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         }
       }
       assert.deepEqual(lost, [], `acknowledged mutations missing from disk for microtask hop counts ${lost.join(',')}`);
@@ -448,7 +448,7 @@ describe('p2a-validation store (spec section 3.5)', () => {
     it('root-level garbage is recovered (backed up, fresh state): array, string, number, null, wrong version, empty file, truncated JSON, NUL bytes', async () => {
       const bad = ['[]', '"x"', '5', 'null', '{"v":2}', '{"v":"1"}', '{}', '', '{"v":1,"name":', '\u0000\u0000\u0000', '{"v":1}garbage'];
       for (const [i, text] of bad.entries()) {
-        await fsp.rm(dir, { recursive: true, force: true });
+        await fsp.rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
         await fsp.mkdir(dir, { recursive: true });
         await fsp.writeFile(file, text);
         const s = new StateStore({ dir, now: () => 1000 + i });

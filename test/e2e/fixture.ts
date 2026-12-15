@@ -111,7 +111,7 @@ export async function startRig(opts: Partial<LaunchOptions> & { name?: string; o
     }
   } catch (e) {
     await ed.stop().catch(() => undefined);
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     throw e;
   }
   const peers: HeadlessPeer[] = [];
@@ -124,7 +124,7 @@ export async function startRig(opts: Partial<LaunchOptions> & { name?: string; o
     async stop() {
       for (const p of peers.splice(0)) await p.stop().catch(() => undefined);
       await ed.stop();
-      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     },
   };
 }
