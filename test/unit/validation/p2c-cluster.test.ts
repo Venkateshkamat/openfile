@@ -205,8 +205,14 @@ describe('p2c validation: two windows renaming at once (single writer)', functio
     const state = JSON.parse(fs.readFileSync(path.join(cluster!.sandbox.storage, STATE_FILE), 'utf8')) as { name: string };
     assert.equal(state.name, final, 'state.json holds the same name the windows show');
     // and the announce on the wire carries it too (Dana re-queries)
-    await dana.api.refresh();
-    await dana.waitFor((s) => s.peers.find((p) => p.name === final), `Dana sees "${final}"`, 8000);
+    // One query can be answered with nothing by design (a leader answers one query per second per asker, and Dana's own periodic
+    // query may have used the slot), so ask again, a second apart, until the name shows up.
+    let seen: unknown;
+    for (let attempt = 0; attempt < 6 && !seen; attempt++) {
+      await dana.api.refresh();
+      seen = await dana.waitFor((s) => s.peers.find((p) => p.name === final), `Dana sees "${final}"`, 2500).catch(() => undefined);
+    }
+    assert.ok(seen, `Dana never saw "${final}" (she has: ${JSON.stringify(dana.snapshot().peers.map((p) => p.name))})`);
   });
 });
 

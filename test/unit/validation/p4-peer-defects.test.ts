@@ -88,7 +88,7 @@ describe('p4 validation: headless peer CLI (test/peer/peer.ts)', function () {
   const clis: Cli[] = [];
   after(async () => {
     for (const c of clis) await c.quit();
-    for (const t of tmps) fs.rmSync(t, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    for (const t of tmps) await fs.promises.rm(t, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); // async: see p2b/helpers cleanupTmp
   });
   const mkTmp = (): string => {
     const t = fs.mkdtempSync(path.join(os.tmpdir(), 'p4-peercli-'));

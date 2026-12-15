@@ -42,7 +42,7 @@ describe('p4 validation: hostile dropped-selection names cannot escape the save 
   after(async () => {
     await a?.stop();
     await b?.stop();
-    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    await fs.promises.rm(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   const HOSTILE: Array<{ segments: string[]; kind: 'file' | 'dir'; size: number }> = [

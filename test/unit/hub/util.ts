@@ -21,6 +21,8 @@ export interface Sandbox {
   /** Endpoint env pointing the socket directory into the sandbox (short paths: macOS sockets are limited to ~104 bytes). */
   env: Partial<EndpointEnv>;
   cleanup(): void;
+  /** Same, without blocking the event loop (Windows: handles of just-closed sockets and files need it to be released). */
+  cleanupAsync(): Promise<void>;
 }
 
 export function makeSandbox(label = 'ofh'): Sandbox {
@@ -38,6 +40,7 @@ export function makeSandbox(label = 'ofh'): Sandbox {
     home,
     env: { env: {}, tmpdir: () => run, homedir: () => home },
     cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    cleanupAsync: () => fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 

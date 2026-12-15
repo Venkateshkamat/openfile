@@ -124,7 +124,7 @@ export class Cluster {
 
   async dispose(): Promise<void> {
     for (const w of this.windows.splice(0).reverse()) await w.close().catch(() => undefined);
-    this.sandbox.cleanup();
+    await this.sandbox.cleanupAsync();
   }
 }
 

@@ -22,7 +22,9 @@ export function makeTmp(label = 'ofc'): string {
 
 export async function cleanup(): Promise<void> {
   for (const p of peers.splice(0)) await p.stop().catch(() => undefined);
-  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  // Asynchronous on purpose (see p2b/helpers cleanupTmp): rmSync's retries sleep synchronously, which stops the event loop that
+  // a just-stopped engine needs to finish its last state write and release its handles (Windows: ENOTEMPTY on `state`).
+  for (const d of tmpDirs.splice(0)) await fs.promises.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 export const sha = (b: Buffer | string): string => createHash('sha256').update(b).digest('hex');
