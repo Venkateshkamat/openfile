@@ -162,6 +162,29 @@ describe('p2b placer: temp dir', () => {
     assert.deepEqual(readTree(dest), { 'dup.txt': sha('abc') });
   });
 
+  it('a second abort() while the first is still removing the folder waits for it (a finished result means nothing is left behind)', async () => {
+    const dest = makeTmp();
+    let releaseRm!: () => void;
+    const gate = new Promise<void>((r) => (releaseRm = r));
+    const fsHooks: Partial<PlacerFs> = {
+      rm: (async (p: fs.PathLike, o?: fs.RmOptions) => {
+        await gate; // a slow disk, or Windows retrying on EBUSY
+        return fs.promises.rm(p, o);
+      }) as PlacerFs['rm'],
+    };
+    const { placer } = mk(dest, { fs: fsHooks });
+    await placer.begin([file('a', 1)]);
+    const first = placer.abort();
+    let secondDone = false;
+    const second = placer.abort().then(() => void (secondDone = true));
+    await sleep(30);
+    assert.equal(secondDone, false, 'the second abort() returned while the temp folder was still on disk');
+    assert.equal(tempDirsIn(dest).length, 1);
+    releaseRm();
+    await Promise.all([first, second]);
+    assert.deepEqual(tempDirsIn(dest), []);
+  });
+
   it('a top-level entry named .owner does not clobber the owner file', async () => {
     const dest = makeTmp();
     const { placer } = mk(dest);

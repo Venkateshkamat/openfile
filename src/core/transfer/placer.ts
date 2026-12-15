@@ -520,13 +520,17 @@ export class Placer {
     await this.removeTemp();
   }
 
+  /** The removal in flight, so that a second abort() waits for it instead of returning while the folder is still there. */
+  private removing: Promise<void> | undefined;
+
   private async removeTemp(): Promise<void> {
     const t = this.temp;
-    if (!t) return;
+    if (!t) return this.removing;
     this.temp = undefined;
-    await this.fs.rm(t, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((e) => {
+    this.removing = this.fs.rm(t, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch((e) => {
       this.opts.log?.('warn', 'could not remove the temporary receive folder', e);
     });
+    await this.removing;
   }
 
   // -------------------------------------------------------------------------------------------
