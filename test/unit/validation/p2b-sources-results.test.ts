@@ -408,12 +408,15 @@ describe('p2b-val results: every status is reachable and correct; shouldPin foll
     let cancelSeen = false;
     const r = await viaRawReceiver(async (s, sched) => {
       await offerSeen(s);
-      for (let i = 0; i < 33; i++) {
+      // Stop moving the clock once the 5 min 15 s deadline has passed: further jumps would also run out the sender's 1 s close
+      // grace in a few real milliseconds, and its socket then answers our keepalives with a reset, which on Windows discards
+      // received-but-unread data (the `cancel`) before we read it. With real time the grace is a real second.
+      for (let i = 0; i < 31; i++) {
         sched.advance(10_000);
         s.keepalive();
         await sleep(8);
       }
-      // The sender's `cancel` is on its way once the deadline fires; a slow runner may need a moment to deliver it.
+      sched.advance(5_000); // exactly 5 min 15 s: the deadline fires, the 1 s grace after it does not
       for (let t = 0; t < 250 && !s.controls.includes('cancel'); t++) await sleep(20);
       cancelSeen = s.controls.includes('cancel');
     });
