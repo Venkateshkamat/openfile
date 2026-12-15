@@ -105,7 +105,15 @@ suite('e2e: Send Files… quick pick, Connect by IP, Change Name, Explorer (VS C
     const qp = (await until(async () => {
       const n = await rig.w.eval<number>(`return globalThis.__val.qps.length`);
       return n > q0 ? { i: n - 1 } : undefined;
-    }, 'the quick pick', 15_000)).i;
+    }, 'the quick pick', 15_000).catch(async (e) => {
+      throw new Error(`${String(e)}; messages shown: ${JSON.stringify(await msgs(rig))}; open dialogs: ${await rig.w.eval<number>(`return globalThis.__val.opens.length`)}`);
+    })).i;
+    // macOS has one dialog for files and folders; Windows and Linux ask "Files or Folder?" first (spec §8 Send Files…).
+    const asked = await rig.w.eval<number>(`return globalThis.__val.picks.length`);
+    const onMac = (await rig.w.eval<string>(`return process.platform`)) === 'darwin';
+    assert.equal(asked, onMac ? 0 : 1, 'the Files / Folder question is asked everywhere except macOS');
+    const dlg = await rig.w.eval<{ canSelectFiles: boolean; canSelectFolders: boolean }>(`const o = globalThis.__val.opens[globalThis.__val.opens.length - 1]; return { canSelectFiles: o.canSelectFiles, canSelectFolders: o.canSelectFolders };`);
+    assert.deepEqual(dlg, onMac ? { canSelectFiles: true, canSelectFolders: true } : { canSelectFiles: true, canSelectFolders: false });
     const get = <T>(expr: string): Promise<T> => rig.w.eval<T>(`const qp = globalThis.__val.qps[${qp}]; return ${expr};`);
     assert.equal(await get('qp.shown'), true);
     assert.match(await get<string>('qp.title'), /^Send 1 item \(5 B\)/);

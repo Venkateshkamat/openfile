@@ -139,7 +139,23 @@ cdpSuite('e2e: redesign validation (VS Code)', function () {
     await sleep(800);
     assert.equal((await rig.w.cmd<{ ok: boolean }>('openfile.test.setName', 'Tester')).ok, true);
     await until(async () => (await rig.w.engine()).online, 'online');
-    base = await rig.w.engine();
+    // The snapshot every test builds on. The tests inject snapshots into the webview, so what they exercise is the panel's
+    // response to a given state, not whatever the editor's own engine happens to report when it is read: on a CI runner that
+    // can still be mid-start (discovery 'starting', no multicast route) a moment after it went online. Pin the "running,
+    // named, discoverable, key ready" facts; each scene overrides the ones it is about.
+    const real = await rig.w.engine();
+    base = {
+      ...real,
+      phase: 'running',
+      link: { ...real.link, status: 'ok' },
+      onboardingNeeded: false,
+      discoverable: true,
+      online: true,
+      key: { state: 'ready', store: real.key?.store ?? 'file' },
+      discovery: { ...real.discovery, state: 'running' },
+    };
+    delete base.offlineReason;
+    delete base.problem;
   });
   after(async () => {
     save();
@@ -258,9 +274,14 @@ cdpSuite('e2e: redesign validation (VS Code)', function () {
     const searching = { discovery: { ...base.discovery, roundSettled: false }, peers: [mkPeer(0, 'Alex')] };
     const settled = { discovery: { ...base.discovery, roundSettled: true }, peers: [mkPeer(0, 'Alex')] };
     const anims = () => wv<Array<{ name: string; state: string }>>(`return D.getAnimations().map((a) => ({ name: a.animationName, state: a.playState }));`);
+    // The panel is visible for this part (a real "visibility" message is held back by freeze, so say it ourselves).
+    await post({ type: 'visibility', visible: true });
     await inject(settled);
     const a0 = await anims();
     await inject(searching);
+    // The spinner's animation is created by the next style update, which a loaded runner can delay: wait for it to exist
+    // (the assertion below still requires exactly the spinner, running).
+    await until(async () => (await anims()).length > 0, 'the spinner animation to start', 10_000).catch(() => undefined);
     const a1 = await anims();
     // a transfer in flight does not animate anything either
     await inject({ ...settled, transfers: [{ id: 't1', direction: 'send', peerId: hex(1), peerLabel: 'Alex', state: 'waiting', sas: '111 222', bytes: 0, totalBytes: 10, items: 1, startedAt: 0, windowId: '' }] });
@@ -292,13 +313,18 @@ cdpSuite('e2e: redesign validation (VS Code)', function () {
     const peers = [mkPeer(0, 'Alex'), mkPeer(1, 'Priya')];
     const winId = (await rig.w.info()).windowId;
     await inject({ peers, transfers: [{ id: 't1', direction: 'send', peerId: peers[0].id, peerLabel: 'Alex', state: 'sending', sas: '1', bytes: 0, totalBytes: 300_000, items: 1, startedAt: 0, windowId: winId }] });
+    await post({ type: 'visibility', visible: true });
+    // The bar must be in the DOM before the burst starts (and the burst is only meaningful then).
+    await until(async () => (await wv<boolean>(`return D.querySelector('i[data-bar]') !== null;`)) === true, 'the progress bar to be rendered', 10_000);
     const r = await wv<any>(`
       const sc = D.getElementById('scroller'); const muts = [];
       const mo = new W.MutationObserver((l) => { for (const m of l) { const host = m.target.nodeType === 1 ? m.target : m.target.parentElement; const kind = host.matches('text[data-pct]') ? 'pct' : host.matches('[data-ptext]') ? 'ptext' : host.matches('i[data-bar]') ? 'bar' : host.matches('.bar') ? 'track' : 'OTHER:' + host.tagName + '.' + String(host.className.baseVal ?? host.className) + '#' + (host.id || ''); muts.push({ type: m.type, kind, attr: m.attributeName }); } });
       mo.observe(sc, { subtree: true, childList: true, attributes: true, characterData: true });
       const t0 = performance.now();
       for (let i = 1; i <= 300; i++) { W.postMessage({ type: 'progress', items: [{ transferId: 't1', bytes: i * 1000, totalBytes: 300000 }], __inj: true }, '*'); await new Promise((r) => setTimeout(r, 3)); }
+      // The last update is applied by a throttled timer (about 110 ms later); on a loaded runner give it up to 3 s to land.
       await new Promise((r) => setTimeout(r, 300));
+      for (let k = 0; k < 27; k++) { const b = D.querySelector('i[data-bar]'); if (b && b.style.width === '100%') break; await new Promise((r) => setTimeout(r, 100)); }
       mo.disconnect();
       const bar = D.querySelector('i[data-bar]'); const pct = D.querySelector('text[data-pct]');
       return { ms: Math.round(performance.now() - t0), n: muts.length, kinds: Object.entries(muts.reduce((a, m) => { const k = m.type + ':' + m.kind + ':' + (m.attr || ''); a[k] = (a[k] || 0) + 1; return a; }, {})), barW: bar && bar.style.width, pct: pct && pct.textContent, seen: W.__seen.filter((x) => !/^progress\\*$/.test(x)).slice(-30), html: D.getElementById('sec-nearby').innerHTML.slice(0, 300) };`);

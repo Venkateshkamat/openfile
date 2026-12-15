@@ -579,7 +579,7 @@ export async function evalInWebview<T = unknown>(c: CdpClient, session: string, 
  */
 export const UI_RECORDER = `
 if (!globalThis.__val) {
-  const V = (globalThis.__val = { msgs: [], inputs: [], qps: [], opens: [], nextOpen: undefined, pending: [] });
+  const V = (globalThis.__val = { msgs: [], inputs: [], qps: [], opens: [], picks: [], nextOpen: undefined, nextPick: undefined, pending: [] });
   const mk = (kind) => (message, ...rest) => {
     const buttons = rest.filter((x) => typeof x === 'string');
     const rec = { id: V.msgs.length, kind, message, buttons, answered: undefined };
@@ -591,6 +591,8 @@ if (!globalThis.__val) {
   vscode.window.showErrorMessage = mk('error');
   vscode.window.showInputBox = (opts) => new Promise((resolve) => { V.inputs.push({ opts, resolve, validate: opts && opts.validateInput }); });
   vscode.window.showOpenDialog = async (o) => { V.opens.push(o); const r = V.nextOpen; V.nextOpen = undefined; return r; };
+  // Send Files… on Windows and Linux first asks "Files or Folder?" (one dialog picks both only on macOS): answer Files, unless a test says otherwise.
+  vscode.window.showQuickPick = async (items, opts) => { const list = await items; V.picks.push({ items: list, opts }); const r = V.nextPick ?? list.find((i) => i.folders === false) ?? list[0]; V.nextPick = undefined; return r; };
   vscode.window.createQuickPick = () => {
     const l = { accept: [], hide: [] };
     const qp = {
