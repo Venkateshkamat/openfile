@@ -352,7 +352,11 @@ export class ReceiveSession implements QueueItem {
     if (msg.type !== 'verifying' && msg.type !== 'offer') throw new ProtocolViolation('first message must be verifying or offer');
     this.reachSession();
     // Cooldown and bounds answer `busy`, whether the sender starts with `verifying` or `offer`.
-    if (this.host.gate.inCooldown(this.peer.deviceId) || !this.host.gate.tryReserve(this.id, this.peer.deviceId, this.remoteAddress)) {
+    const cooling = this.host.gate.inCooldown(this.peer.deviceId);
+    if (cooling || !this.host.gate.tryReserve(this.id, this.peer.deviceId, this.remoteAddress)) {
+      // Say why in the log: "busy" alone cannot be told apart from the sender's side.
+      const why = cooling ? 'this device is on its 30 s cooldown after a declined, expired or cancelled request' : `a pending-request limit was reached (${this.host.gate.describe(this.peer.deviceId, this.remoteAddress)})`;
+      this.host.events.onLog?.('info', `request from device ${this.peer.deviceId.slice(0, 8)} answered busy: ${why}`);
       this.host.sessionBusy(this);
       this.conn.sendControl({ type: 'busy' });
       this.conn.close('local');

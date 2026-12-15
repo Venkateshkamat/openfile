@@ -47,6 +47,18 @@ export class RequestGate {
     return true;
   }
 
+  /** For the log: how many requests are pending in total, from this device and from this address. */
+  describe(deviceId: string, ip: string): string {
+    let perDevice = 0;
+    let perIp = 0;
+    for (const r of this.reservations.values()) {
+      if (r.deviceId === deviceId) perDevice++;
+      if (r.ip === ip) perIp++;
+    }
+    const s = this.limits.session;
+    return `pending: ${this.reservations.size}/${s.pendingGlobal} total, ${perDevice}/${s.pendingPerDevice} from this device, ${perIp}/${s.pendingPerIp} from this address`;
+  }
+
   release(id: string): void {
     this.reservations.delete(id);
   }
