@@ -1328,8 +1328,11 @@ export class Engine {
       okFlag = true;
       status = 'completed';
       message = describeSendSuccess(name, r.failed.length);
+      // A device the user forgot while this send was in flight stays forgotten (no code was compared for it).
+      const forgottenMidSend = r.pinnedBefore && !!pins && !pins.has(r.peer.deviceId);
       if (
         pins &&
+        !forgottenMidSend &&
         shouldPinAfterSend({ completed: true, receiverWasPinned: r.pinnedBefore, senderConfirmedCode: r.verified })
       ) {
         try {
@@ -1650,8 +1653,11 @@ export class Engine {
     else if (r.failed.length > 0) entry.detail = `${r.failed.length} item(s) could not be saved`;
     if (completed) entry.paths = r.placed.map((p) => p.path).slice(0, 20);
     if (record) this.addHistory(entry);
+    // The same for a sender the user forgot while the files were arriving.
+    const forgottenMidReceive = r.pinnedBefore && !!this.pins && !this.pins.has(r.peer.deviceId);
     if (
       this.pins &&
+      !forgottenMidReceive &&
       shouldPinAfterReceive({ completed, senderWasPinned: r.pinnedBefore && !r.flagged, acceptedCodeMatches: r.verified })
     ) {
       try {
