@@ -87,6 +87,18 @@ function makeStaleSocket(address: string): void {
   assert.ok(fs.existsSync(address), 'stale socket file exists');
 }
 
+/** Resolves when a connection to `address` is accepted (and closes it); rejects with the connect error. */
+function connectOnce(address: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const s = net.connect(address);
+    s.once('connect', () => {
+      s.destroy();
+      resolve();
+    });
+    s.once('error', reject);
+  });
+}
+
 describe('hub election in one process (spec 3.2)', function () {
   this.timeout(30_000);
 
@@ -214,10 +226,13 @@ describe('hub election in one process (spec 3.2)', function () {
     sb = makeSandbox();
     const ep = endpoint();
     makeStaleSocket(ep.addressFor(0));
-    const inoBefore = fs.lstatSync(ep.addressFor(0)).ino;
+    // Not the inode number: a filesystem may hand the freed inode of the unlinked stale file straight to the new
+    // socket (ext4 and overlayfs do, as on the Linux CI runners). The file is stale because nobody accepts on it.
+    await assert.rejects(connectOnce(ep.addressFor(0)), { code: 'ECONNREFUSED' }, 'the file is stale before the election');
     const a = await start();
     assert.equal(a.role, 'leader');
-    assert.notEqual(fs.lstatSync(ep.addressFor(0)).ino, inoBefore, 'the stale file was replaced');
+    assert.ok(fs.lstatSync(ep.addressFor(0)).isSocket());
+    await connectOnce(ep.addressFor(0)); // the stale file was replaced by a live socket
     const b = await start();
     assert.equal(b.role, 'client');
     assert.equal(fs.existsSync(ep.lockPath), false);

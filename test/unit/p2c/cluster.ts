@@ -56,7 +56,7 @@ export class Cluster {
       settings: { get: () => ({ ...this.settings }), write: (p) => void Object.assign(this.settings, p) },
       editor: 'Cursor',
       limits: this.limits,
-      platform: { homedir: () => this.sandbox.home, env: {}, exec: fakeExec([], 'Cluster-host') },
+      platform: { homedir: () => this.sandbox.home, env: {}, exec: fakeExec([], 'Cluster-host'), hostname: () => 'Cluster-host' },
       discovery: { networkInterfaces: LOOPBACK },
       transfer: { host: '127.0.0.1' },
       link: ctx.link,

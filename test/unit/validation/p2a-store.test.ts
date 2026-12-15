@@ -52,6 +52,19 @@ function wrapFs(hooks: FsHooks): StoreFs {
   return out as unknown as StoreFs;
 }
 
+/**
+ * Wait (in real time, up to 10 s) until the code under test has armed a timer on the fake scheduler. The writes before the
+ * rename are real file-system calls, so how many event-loop turns they take depends on the machine (a fixed number of
+ * setImmediate turns is enough on a quick local disk and not on a CI runner).
+ */
+async function untilPending(sched: FakeScheduler): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  while (sched.pending().length === 0) {
+    assert.ok(Date.now() < deadline, 'the rename retry was never scheduled');
+    await new Promise((r) => setTimeout(r, 1));
+  }
+}
+
 describe('p2a-validation store (spec section 3.5)', () => {
   let dir: string;
   let file: string;
@@ -157,7 +170,7 @@ describe('p2a-validation store (spec section 3.5)', () => {
         let done = false;
         const p = s.setName('Retried').then(() => void (done = true));
         for (const d of [100, 300, 900]) {
-          for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+          await untilPending(sched);
           assert.deepEqual(sched.pending().map((t) => t.ms), [d]);
           assert.equal(done, false);
           sched.advance(d);
@@ -180,7 +193,7 @@ describe('p2a-validation store (spec section 3.5)', () => {
       const p = s.setName('x');
       p.catch(() => undefined);
       for (const d of [100, 300, 900]) {
-        for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+        await untilPending(sched);
         sched.advance(d);
       }
       await assert.rejects(p, StoreError);

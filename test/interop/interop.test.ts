@@ -56,7 +56,7 @@ class PeerProcess {
       this.stderrBuf += d.toString('utf8');
       let i: number;
       while ((i = this.stderrBuf.indexOf('\n')) >= 0) {
-        this.events.push(this.stderrBuf.slice(0, i));
+        this.events.push(this.stderrBuf.slice(0, i).replace(/\r$/, '')); // Python's text-mode stderr writes \r\n on Windows
         this.stderrBuf = this.stderrBuf.slice(i + 1);
       }
       this.wake();

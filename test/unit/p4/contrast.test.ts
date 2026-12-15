@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'mocha';
 
-const css = fs.readFileSync(path.resolve(__dirname, '../../../../src/webview/panel.css'), 'utf8');
+// Normalised to LF: the rule lookup below matches multi-line selectors, and a CRLF checkout (Windows, core.autocrlf) has \r\n.
+const css = fs.readFileSync(path.resolve(__dirname, '../../../../src/webview/panel.css'), 'utf8').replace(/\r\n/g, '\n');
 
 type RGB = [number, number, number];
 interface Colour {

@@ -6,7 +6,8 @@ import path from 'node:path';
 import { describe, it } from 'mocha';
 
 const ROOT = path.resolve(__dirname, '../../../..');
-const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf8');
+// Line endings are normalised so the line-based scans below see the same text on a CRLF checkout (Windows, core.autocrlf).
+const read = (p: string): string => fs.readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n/g, '\n');
 const pkg = JSON.parse(read('package.json')) as Record<string, any>;
 
 function files(dir: string, ext = '.ts'): string[] {

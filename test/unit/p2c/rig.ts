@@ -84,7 +84,7 @@ export async function makeRig(o: RigOptions = {}): Promise<Rig> {
     settings: { get: () => ({ ...settings }), write: (p) => void Object.assign(settings, p) },
     editor: o.editor ?? 'VS Code',
     limits,
-    platform: { homedir: () => home, env: {}, exec: fakeExec([], 'Rig-Mac'), ...(o.platform ? { platform: o.platform } : {}) },
+    platform: { homedir: () => home, env: {}, exec: fakeExec([], 'Rig-Mac'), hostname: () => 'Rig-Mac', ...(o.platform ? { platform: o.platform } : {}) },
     discovery: { createSocket: net.factory, networkInterfaces: net.nics },
     transfer: { host: '127.0.0.1' },
     log: (level, m, e) => logs.push(`${level}: ${m}${e ? ` (${String(e)})` : ''}`),

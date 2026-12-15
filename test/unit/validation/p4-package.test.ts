@@ -10,6 +10,9 @@ import { describe, it } from 'mocha';
 const ROOT = path.resolve(__dirname, '../../../..');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')) as Record<string, any>;
 
+/** `vsce ls`, run through this Node (not `npx`: on Windows that is npx.cmd, which execFileSync cannot start without a shell). */
+const vsceLs = (): string => execFileSync(process.execPath, [path.join(ROOT, 'node_modules', '@vscode', 'vsce', 'vsce'), 'ls', '--no-dependencies'], { cwd: ROOT, encoding: 'utf8' });
+
 describe('p4 validation: packaging', function () {
   this.timeout(120_000);
 
@@ -24,14 +27,14 @@ describe('p4 validation: packaging', function () {
   });
 
   it('[hardening] `files` globs cannot let a source map into the .vsix even after a dev build (dist/media/* matches panel.js.map; a real `vsce package` is clean because vscode:prepublish builds production first)', () => {
-    const out = execFileSync('npx', ['vsce', 'ls', '--no-dependencies'], { cwd: ROOT, encoding: 'utf8' });
+    const out = vsceLs();
     const files = out.split('\n').map((l) => l.trim()).filter(Boolean);
     const maps = files.filter((f) => /\.map$/.test(f));
     assert.deepEqual(maps, [], `source maps would ship: ${maps.join(', ')} (add "!**/*.map" to files, or a .vscodeignore)`);
   });
 
   it('`vsce ls` lists only allow-listed files: no src/, test/, design/, docs/, scripts/, node_modules, tsconfig, esbuild config', () => {
-    const out = execFileSync('npx', ['vsce', 'ls', '--no-dependencies'], { cwd: ROOT, encoding: 'utf8' });
+    const out = vsceLs();
     const files = out.split('\n').map((l) => l.trim()).filter(Boolean);
     const allowed = new Set(['package.json', 'dist/extension.js', 'dist/media/panel.js', 'dist/media/panel.css', 'media/icon.png', 'media/activity.svg', 'README.md', 'CHANGELOG.md', 'LICENSE', 'LICENSE.txt', 'readme.md', 'changelog.md']);
     const extra = files.filter((f) => !allowed.has(f) && !/\.map$/.test(f));
