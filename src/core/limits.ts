@@ -152,8 +152,9 @@ const BASE = {
     maxUnsentBytes: 128 * MiB,
     /** Spec 3.3 squatting: protocol garbage / an unexpected close right after connect counts after this many in a row. */
     squatStrikes: 2,
-    /** A contested bind (a live leader record for someone else) waits this long for that leader to yield. */
-    leaderYieldMs: 1_000,
+    /** A contested bind (a live leader record for someone else) waits this long for that leader to yield. Only that rare case waits;
+     *  generous because a loaded machine can take over a second to deliver the old leader's directory event. */
+    leaderYieldMs: 3_000,
     /** While waiting, the contester touches the socket directory (first now, then after this, doubling) so a leader whose directory watch missed the change re-checks. */
     leaderPokeMs: 25,
     /** A peer that stops reading is dropped once this much is queued for it. */
