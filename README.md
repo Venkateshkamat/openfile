@@ -7,11 +7,7 @@
 
 > Send files and folders to someone on the same Wi-Fi, straight from VS Code or Cursor. Encrypted, and they have to accept.
 
-<p align="center">
-  <img src="media/screenshots/main.png" width="300" alt="The OpenFile sidebar: your name, a drop zone, three people nearby and the Recent list">
-  &nbsp;&nbsp;
-  <img src="media/screenshots/request.png" width="300" alt="An incoming request with the files, a 6-digit code and Decline and Accept buttons">
-</p>
+<p align="center"><img src="media/screenshots/sidebar.png" width="300" alt="The OpenFile sidebar: your name, a request from a new device with its code, the drop zone, and three people nearby with a send in progress"></p>
 
 ## What it does
 
@@ -25,7 +21,7 @@
 
 ## Getting started
 
-Click the **OpenFile** icon in the Activity Bar and set your name. People on the same network with OpenFile open appear under **Nearby**. Drop files on the panel and press **Send** next to a person. If someone doesn't show up, open **Can't see someone?** at the bottom of the panel and use **Connect by IP**.
+Click the **OpenFile** icon in the Activity Bar and set your name. People on the same network with OpenFile open appear under **Nearby**. Drop files on the panel (hold Shift while dropping) and press **Send** next to a person. If someone doesn't show up, open **Can't see someone?** at the bottom of the panel and use **Connect by IP**.
 
 All commands are under **OpenFile** in the command palette: Open, Send Files…, Change Name, Toggle Discoverable and Connect by IP….
 
