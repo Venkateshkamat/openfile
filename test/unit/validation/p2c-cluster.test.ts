@@ -216,18 +216,20 @@ describe('p2c validation: two windows renaming at once (single writer)', functio
   });
 });
 
-describe('p2c validation: a 50 MB dropped-file send from a client window keeps the leader\'s memory bounded', function () {
+describe('p2c validation: a 200 MB dropped-file send from a client window keeps the leader\'s memory bounded', function () {
   this.timeout(120_000);
 
-  it('arrayBuffers/heap on the leader never exceed the baseline by more than ~40 MB while 50 MB stream through', async () => {
+  it('arrayBuffers/heap on the leader stay under 64 MB over the baseline while 200 MB stream through (memory does not grow with the size)', async () => {
     v8.setFlagsFromString('--expose_gc');
     const gc = vm.runInNewContext('gc') as () => void;
     const { a, b } = await three();
     const dana = await makePeer('Dana', { policy: { prompt: 'accept' } });
     await befriend(b.ctl, a, dana);
     autoConfirm(b);
-    const SIZE = 50 * 1024 * 1024;
-    const items: RawEntry[] = [{ segments: ['fifty.bin'], kind: 'file', size: SIZE }];
+    // Large against the bound: whole-file buffering would need at least 200 MB, while a streaming send measures 10-45 MB here
+    // (one process holds the leader, the sending window and the receiver; GC timing on a loaded runner adds noise).
+    const SIZE = 200 * 1024 * 1024;
+    const items: RawEntry[] = [{ segments: ['big.bin'], kind: 'file', size: SIZE }];
     gc();
     const base = process.memoryUsage();
     let peak = 0;
@@ -246,9 +248,10 @@ describe('p2c validation: a 50 MB dropped-file send from a client window keeps t
     assert.ok(r.ok, JSON.stringify(r));
     const res = await waitNotice<Result>(b, (n) => n.kind === 'transfer-result' && n.transferId === r.transferId, 100_000);
     assert.equal(res.ok, true, JSON.stringify(res));
-    assert.equal(fs.statSync(path.join(dana.settings.saveLocation, 'fifty.bin')).size, SIZE);
+    assert.equal(fs.statSync(path.join(dana.settings.saveLocation, 'big.bin')).size, SIZE);
     assert.ok(calls >= 50);
-    assert.ok(peak < 40 * 1024 * 1024, `peak extra memory ${(peak / 1e6).toFixed(1)} MB`);
+    if (process.env.OF_VERBOSE) console.log(`200 MB pulled send: peak extra memory ${(peak / 1e6).toFixed(1)} MB over ${calls} pulls`);
+    assert.ok(peak < 64 * 1024 * 1024, `peak extra memory ${(peak / 1e6).toFixed(1)} MB`);
     void sha;
   });
 });
