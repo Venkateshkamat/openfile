@@ -18,6 +18,8 @@ export interface LockFs {
   stat(p: string): Promise<{ mtimeMs: number; ino: number }>;
   lstat(p: string): Promise<{ dev: number; ino: number; isSocket(): boolean }>;
   unlink(p: string): Promise<void>;
+  /** Optional: used on Windows to free a stale lock's name at once (see acquireLock). */
+  rename?(from: string, to: string): Promise<void>;
 }
 
 export const defaultLockFs = (): LockFs => fsp as unknown as LockFs;
@@ -67,6 +69,26 @@ function isStale(ctx: LockContext, pid: number | undefined, mtimeMs: number): { 
   const age = ctx.scheduler.now() - mtimeMs;
   const dead = pid !== undefined && !ctx.pidAlive(pid);
   return { stale: dead || age > ctx.limits.ipc.lockStaleMs, age };
+}
+
+/**
+ * Remove the stale lock. On Windows, unlink only marks a file delete-pending while anything (a scanner, another contender's read)
+ * still has it open, and the name is not free until then: the create that follows would fail with EPERM. Renaming it aside frees
+ * the name at once, and the renamed file can then be deleted whenever its last handle closes.
+ */
+async function removeStale(lockPath: string, nonce: string, ctx: LockContext): Promise<void> {
+  const rename = ctx.fs.rename;
+  if ((ctx.platform ?? process.platform) !== 'win32' || !rename) {
+    await ctx.fs.unlink(lockPath);
+    return;
+  }
+  const aside = `${lockPath}.stale-${nonce}`;
+  await rename.call(ctx.fs, lockPath, aside);
+  try {
+    await ctx.fs.unlink(aside);
+  } catch {
+    // still held open by someone: it is only a stale file under another name now
+  }
 }
 
 export async function acquireLock(lockPath: string, ctx: LockContext): Promise<LockResult> {
@@ -120,7 +142,7 @@ export async function acquireLock(lockPath: string, ctx: LockContext): Promise<L
       const cur = parsePid(await ctx.fs.readFile(lockPath, 'utf8'));
       const v = isStale(ctx, cur, st.mtimeMs);
       if (st.ino === ino0 && v.stale) {
-        await ctx.fs.unlink(lockPath);
+        await removeStale(lockPath, nonce, ctx);
         broke = true;
         ctx.log?.(`removed stale lock (pid ${cur ?? '?'}, age ${Math.round(v.age)} ms)`);
       } else {

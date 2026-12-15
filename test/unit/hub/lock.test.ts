@@ -141,11 +141,50 @@ describe('hub election lock (spec 3.2 step 3)', function () {
       assert.equal((await acquireLock(lock, ctxFor({ fs: onStat, platform: 'linux' }))).kind, 'failed', `stat ${c} on linux`);
       // 3. removing a stale lock fails
       fs.writeFileSync(lock, `${deadPid()}\nstale\n`);
-      const onUnlink = { ...real, unlink: async (p: string) => (p === lock ? Promise.reject(err) : real.unlink(p)) };
+      const onUnlink = { ...real, unlink: async (p: string) => (p === lock ? Promise.reject(err) : real.unlink(p)), rename: async (p: string, to: string) => (p === lock ? Promise.reject(err) : fs.promises.rename(p, to)) };
       assert.deepEqual(await acquireLock(lock, ctxFor({ fs: onUnlink, platform: 'win32' })), { kind: 'busy' }, `unlink ${c}`);
       assert.equal(fs.existsSync(`${lock}.break`), false, 'the gate is cleaned up');
       assert.equal((await acquireLock(lock, ctxFor({ fs: onUnlink, platform: 'linux' }))).kind, 'failed', `unlink ${c} on linux`);
       fs.rmSync(lock, { force: true });
+    }
+  });
+
+  it('Windows: a stale lock is renamed aside before it is deleted, so its name is free for the create that follows (a delete-pending file would refuse it with EPERM)', async () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      sb = makeSandbox();
+      const lock = path.join(sb.root, 'x.lock');
+      fs.writeFileSync(lock, `${deadPid()}\nstale\n`);
+      const real = defaultLockFs();
+      const calls: string[] = [];
+      // a file system where a deleted name stays taken until the "handle" is released, like a delete-pending file
+      let pendingDelete = false;
+      const winFs = {
+        ...real,
+        open: async (p: string, f: string, m?: number) => {
+          if (pendingDelete && p === lock) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+          return real.open(p, f, m);
+        },
+        unlink: async (p: string) => {
+          calls.push(`unlink ${path.basename(p)}`);
+          if (p === lock) pendingDelete = true; // unlinking the lock name itself leaves the name unusable
+          else await real.unlink(p);
+        },
+        rename: async (a: string, b: string) => {
+          calls.push(`rename ${path.basename(a)}`);
+          await fs.promises.rename(a, b);
+        },
+      };
+      const r = await acquireLock(lock, ctxFor({ fs: winFs, platform }));
+      if (platform === 'win32') {
+        assert.equal(r.kind, 'held');
+        assert.equal(calls[0], 'rename x.lock');
+        assert.match(calls[1]!, /^unlink x\.lock\.stale-/);
+        assert.deepEqual(fs.readdirSync(sb.root).filter((f) => f.includes('.stale-') || f.endsWith('.break')), [], 'no leftovers');
+      } else {
+        assert.equal(r.kind, 'failed', 'elsewhere the plain unlink is used (and this fake then refuses the name)');
+        assert.ok(!calls.some((c) => c.startsWith('rename')));
+      }
+      sb.cleanup();
     }
   });
 
