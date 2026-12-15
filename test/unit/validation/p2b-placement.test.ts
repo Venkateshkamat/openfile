@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, it } from 'mocha';
-import { FakeScheduler } from '../../../src/core/scheduler';
+import { FakeScheduler, RealScheduler } from '../../../src/core/scheduler';
 import { DEFAULT_LIMITS } from '../../../src/core/limits';
 import { Identity } from '../../../src/core/crypto';
 import { Placer, scanDiskPaths, cleanupStaleTemps, type PlacerFs } from '../../../src/core/transfer';
@@ -367,12 +367,15 @@ describe('p2b-val placement: fault injection at every fs step leaves no temp dir
   const OPS: Array<keyof PlacerFs> = ['mkdir', 'mkdtemp', 'open', 'readdir', 'link', 'unlink', 'rename', 'copyFile', 'lstat', 'readFile'];
 
   for (const op of OPS) {
-    it(`${op} failing at call #1..10 (EIO, plus EXDEV/EPERM variants where meaningful): temp dir always gone, no partial file reported delivered`, async () => {
+    it(`${op} failing at call #1..10 (EIO, plus EXDEV/EPERM variants where meaningful): temp dir always gone, no partial file reported delivered`, async function () {
+      // On Windows a failure injected mid-write can leave a handle open for a moment, so the next real step gets EPERM and the
+      // placer's Windows retry waits (100/300/900 ms) on the clock it is given: a real one here, so it can finish, and more time.
+      this.timeout(180_000);
       for (const code of op === 'rename' ? ['EIO', 'EXDEV'] : op === 'link' ? ['EIO', 'EPERM', 'EXDEV'] : ['EIO']) {
         for (let n = 1; n <= 10; n++) {
           const dest = path.join(makeTmp(), 'recv');
           const inj = failNth(op, n, code);
-          const placer = new Placer({ destDir: dest, scheduler: realClock(), hubId: 'v', fs: inj.fs });
+          const placer = new Placer({ destDir: dest, scheduler: new RealScheduler(), hubId: 'v', fs: inj.fs });
           let outcome;
           try {
             await placer.begin(entries);
@@ -402,9 +405,11 @@ describe('p2b-val placement: fault injection at every fs step leaves no temp dir
     });
   }
 
-  it('through the real server: a write failure at EVERY open() index gives `invalid` or `cancel`, cleans up, and the destination holds nothing', async () => {
+  it('through the real server: a write failure at EVERY open() index gives `invalid` or `cancel`, cleans up, and the destination holds nothing', async function () {
+    this.timeout(120_000);
     for (let n = 1; n <= 4; n++) {
-      const h = await startHarness({ fs: failNth('open', n).fs });
+      // A real clock, so a Windows retry inside the placer can complete (nothing in this test advances a fake one).
+      const h = await startHarness({ fs: failNth('open', n).fs, sched: new RealScheduler() });
       const p = await RawPeer.connect(h.port, { expectedDeviceId: h.identity.deviceId });
       p.control(offerJson([{ path: 'a.bin', kind: 'file', size: 2 }, { path: 'b.bin', kind: 'file', size: 2 }, { path: 'c', kind: 'dir', size: 0 }]));
       const first = await p.controlOrClosed();
