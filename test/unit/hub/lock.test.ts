@@ -20,7 +20,7 @@ const deadPid = (): number => spawnSync(process.execPath, ['-e', '']).pid!;
 
 class LockChild {
   readonly p: ChildProcessWithoutNullStreams;
-  readonly events: Array<{ ev: string; kind?: string; pid: number }> = [];
+  readonly events: Array<{ ev: string; kind?: string; why?: string; pid: number }> = [];
   exited = false;
   private buf = '';
   constructor(lockPath: string) {
@@ -41,7 +41,7 @@ class LockChild {
   send(c: string): void {
     if (!this.exited) this.p.stdin.write(c + '\n');
   }
-  wait(ev: string): Promise<{ ev: string; kind?: string; pid: number }> {
+  wait(ev: string): Promise<{ ev: string; kind?: string; why?: string; pid: number }> {
     return waitFor(() => this.events.find((e) => e.ev === ev), 15_000, `${ev} from lock child`);
   }
 }
@@ -124,6 +124,31 @@ describe('hub election lock (spec 3.2 step 3)', function () {
     assert.equal(fs.readFileSync(lock, 'utf8'), `${process.pid}\nfresh\n`, 'the live holder\'s lock survived');
   });
 
+  it('Windows: EPERM / EACCES / EBUSY from a contender\'s create, read or delete is "busy" (try again), not "failed"; elsewhere it is a failure', async () => {
+    sb = makeSandbox();
+    const lock = path.join(sb.root, 'w.lock');
+    const real = defaultLockFs();
+    for (const c of ['EPERM', 'EACCES', 'EBUSY']) {
+      const err = Object.assign(new Error(c), { code: c });
+      // 1. creating the lock fails (the file is delete-pending)
+      const onOpen = { ...real, open: async () => Promise.reject(err) };
+      assert.deepEqual(await acquireLock(lock, ctxFor({ fs: onOpen, platform: 'win32' })), { kind: 'busy' }, `open ${c}`);
+      assert.equal((await acquireLock(lock, ctxFor({ fs: onOpen, platform: 'linux' }))).kind, 'failed', `open ${c} on linux`);
+      // 2. the existing lock cannot be read
+      fs.writeFileSync(lock, `${process.pid}\nlive\n`);
+      const onStat = { ...real, stat: async () => Promise.reject(err) };
+      assert.deepEqual(await acquireLock(lock, ctxFor({ fs: onStat, platform: 'win32' })), { kind: 'busy' }, `stat ${c}`);
+      assert.equal((await acquireLock(lock, ctxFor({ fs: onStat, platform: 'linux' }))).kind, 'failed', `stat ${c} on linux`);
+      // 3. removing a stale lock fails
+      fs.writeFileSync(lock, `${deadPid()}\nstale\n`);
+      const onUnlink = { ...real, unlink: async (p: string) => (p === lock ? Promise.reject(err) : real.unlink(p)) };
+      assert.deepEqual(await acquireLock(lock, ctxFor({ fs: onUnlink, platform: 'win32' })), { kind: 'busy' }, `unlink ${c}`);
+      assert.equal(fs.existsSync(`${lock}.break`), false, 'the gate is cleaned up');
+      assert.equal((await acquireLock(lock, ctxFor({ fs: onUnlink, platform: 'linux' }))).kind, 'failed', `unlink ${c} on linux`);
+      fs.rmSync(lock, { force: true });
+    }
+  });
+
   it('several processes breaking the SAME stale lock at once: exactly one acquires (x25)', async () => {
     for (let round = 0; round < 25; round++) {
       sb = makeSandbox();
@@ -141,7 +166,7 @@ describe('hub election lock (spec 3.2 step 3)', function () {
       const results = await Promise.all(kids.map((k) => k.wait('result')));
       const held = results.filter((r) => r.kind === 'held');
       assert.equal(held.length, 1, `round ${round} (${kind}): ${results.map((r) => r.kind).join(',')}`);
-      assert.deepEqual(results.filter((r) => r.kind !== 'held' && r.kind !== 'busy'), [], 'no contender fails outright');
+      assert.deepEqual(results.filter((r) => r.kind !== 'held' && r.kind !== 'busy'), [], `round ${round} (${kind}): no contender fails outright`);
       assert.ok(fs.existsSync(lock), 'the winner\'s lock is in place');
       assert.equal(fs.existsSync(`${lock}.break`), false, 'no break gate left behind');
       for (const k of kids) k.send('exit');

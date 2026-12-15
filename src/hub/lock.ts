@@ -30,12 +30,24 @@ export interface LockContext {
   limits: Limits;
   pidAlive: (pid: number) => boolean;
   log?: (msg: string) => void;
+  /** Defaults to this process's platform; tests set it. */
+  platform?: NodeJS.Platform;
 }
 
 /** A break gate older than this belongs to a contender that died mid-break. */
 const GATE_STALE_MS = 5_000;
 
 const code = (e: unknown): string | undefined => (e as NodeJS.ErrnoException | undefined)?.code;
+
+/**
+ * A file another process is creating, deleting or has just deleted can fail with EPERM / EACCES / EBUSY on Windows (the file is
+ * "delete pending" until the last handle closes), where POSIX would say EEXIST or ENOENT. That is a contender in the middle of
+ * its own step: the lock is busy, not broken.
+ */
+function transientOnWindows(e: unknown, ctx: LockContext): boolean {
+  const c = code(e);
+  return (ctx.platform ?? process.platform) === 'win32' && (c === 'EPERM' || c === 'EACCES' || c === 'EBUSY');
+}
 
 export function defaultPidAlive(pid: number): boolean {
   try {
@@ -69,6 +81,7 @@ export async function acquireLock(lockPath: string, ctx: LockContext): Promise<L
       }
       return { kind: 'held', nonce };
     } catch (e) {
+      if (transientOnWindows(e, ctx)) return { kind: 'busy' };
       if (code(e) !== 'EEXIST') return { kind: 'failed', why: code(e) ?? String(e) };
     }
     // EEXIST: is the holder dead, or has it been holding for too long?
@@ -81,6 +94,7 @@ export async function acquireLock(lockPath: string, ctx: LockContext): Promise<L
       if (!isStale(ctx, pid, st.mtimeMs).stale) return { kind: 'busy' };
     } catch (e) {
       if (code(e) === 'ENOENT') continue; // released in between: try again at once
+      if (transientOnWindows(e, ctx)) return { kind: 'busy' };
       return { kind: 'failed', why: code(e) ?? String(e) };
     }
     // Looks stale. Only the holder of the break gate may remove it.
@@ -89,6 +103,7 @@ export async function acquireLock(lockPath: string, ctx: LockContext): Promise<L
       const gfh = await ctx.fs.open(gate, 'wx', 0o600);
       await gfh.close();
     } catch (e) {
+      if (transientOnWindows(e, ctx)) return { kind: 'busy' };
       if (code(e) !== 'EEXIST') return { kind: 'failed', why: code(e) ?? String(e) };
       // somebody else is breaking it (or crashed doing so: an old gate is removed)
       try {
@@ -112,7 +127,7 @@ export async function acquireLock(lockPath: string, ctx: LockContext): Promise<L
         return { kind: 'busy' }; // replaced by a live holder's fresh lock
       }
     } catch (e) {
-      if (code(e) !== 'ENOENT') return { kind: 'failed', why: code(e) ?? String(e) };
+      if (code(e) !== 'ENOENT') return transientOnWindows(e, ctx) ? { kind: 'busy' } : { kind: 'failed', why: code(e) ?? String(e) };
       broke = true; // already gone: retry the create
     } finally {
       try {

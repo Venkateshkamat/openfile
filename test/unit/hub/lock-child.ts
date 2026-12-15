@@ -20,7 +20,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
         pidAlive: defaultPidAlive,
       });
       if (r.kind === 'held') held = r.nonce;
-      out({ ev: 'result', kind: r.kind });
+      out({ ev: 'result', kind: r.kind, ...(r.kind === 'failed' ? { why: r.why } : {}) });
     } else if (cmd === 'exit') {
       if (held) await releaseLock(cfg.lockPath, held, defaultLockFs());
       process.exit(0);
