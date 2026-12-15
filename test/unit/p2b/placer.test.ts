@@ -140,6 +140,62 @@ describe('p2b placer: temp dir', () => {
     assert.deepEqual(placer.renamed.map((x) => x.from).sort(), ['link', 'sub']);
   });
 
+  it('Windows: CREATE_NEW follows a planted (dangling) symlink, so the placer refuses any existing entry itself and checks what it opened', async () => {
+    for (const platform of ['win32', 'linux'] as const) {
+      const root = makeTmp();
+      const dest = path.join(root, 'd');
+      const elsewhere = path.join(root, 'elsewhere');
+      fs.mkdirSync(elsewhere);
+      // what CreateFile(CREATE_NEW) does on Windows: it resolves the symlink and creates the target
+      const followingOpen = (async (p: fs.PathLike, flags?: unknown, mode?: unknown) => {
+        let real = String(p);
+        try {
+          if (fs.lstatSync(real).isSymbolicLink()) real = path.resolve(path.dirname(real), fs.readlinkSync(real));
+        } catch {
+          /* not there */
+        }
+        return fs.promises.open(real, flags as string, mode as number);
+      }) as PlacerFs['open'];
+      const { placer } = mk(dest, { fs: { open: followingOpen }, platform });
+      await placer.begin([file('link', 1)]);
+      fs.symlinkSync(path.join(elsewhere, 'target'), path.join(placer.tempDir!, 'link'));
+      await placer.write(Buffer.alloc(1, 2));
+      await placer.finishData();
+      if (platform === 'win32') {
+        assert.deepEqual(fs.readdirSync(elsewhere), [], 'nothing was created through the symlink');
+        assert.deepEqual(placer.renamed, [{ from: 'link', to: 'link (1)' }]);
+        const r = await placer.place();
+        assert.deepEqual(r.delivered, ['link']);
+        assert.equal(fs.readFileSync(path.join(dest, 'link'))[0], 2);
+      } else {
+        assert.deepEqual(fs.readdirSync(elsewhere), ['target'], 'the fake really does follow links (so the win32 case above proves something)');
+        await placer.abort();
+      }
+    }
+  });
+
+  it('Windows: a link planted between the check and the open is noticed after the open, before any byte is written', async () => {
+    const root = makeTmp();
+    const dest = path.join(root, 'd');
+    const elsewhere = path.join(root, 'elsewhere');
+    fs.mkdirSync(elsewhere);
+    let planted = false;
+    const racyOpen = (async (p: fs.PathLike, flags?: unknown, mode?: unknown) => {
+      const real = String(p);
+      if (!planted && real.endsWith(`${path.sep}f.txt`)) {
+        planted = true; // the attacker is quicker than us, after our lstat
+        fs.symlinkSync(path.join(elsewhere, 'victim'), real);
+        return fs.promises.open(path.join(elsewhere, 'victim'), flags as string, mode as number);
+      }
+      return fs.promises.open(p, flags as string, mode as number);
+    }) as PlacerFs['open'];
+    const { placer } = mk(dest, { fs: { open: racyOpen }, platform: 'win32' });
+    await placer.begin([file('f.txt', 3)]);
+    await assert.rejects(placer.write(Buffer.from('abc')), PlacerError);
+    assert.equal(fs.existsSync(path.join(elsewhere, 'victim')) ? fs.readFileSync(path.join(elsewhere, 'victim'), 'utf8') : '', '', 'no data went through the link');
+    await placer.abort();
+  });
+
   it('soft EEXIST inside the temp dir: auto-suffix, mapping recorded, final name stays the offered one', async () => {
     const dest = makeTmp();
     let first = true;

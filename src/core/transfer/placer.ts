@@ -200,6 +200,8 @@ class TempWriter {
     private readonly fs: PlacerFs,
     private readonly limits: Limits,
     private readonly caseInsensitive: boolean,
+    /** Windows: O_CREAT|O_EXCL does not refuse a symlink (see openFile), so the guards below do. */
+    private readonly windows = false,
   ) {}
 
   /**
@@ -261,8 +263,30 @@ class TempWriter {
       const cand = n === 0 ? name : collisionName(name, n, this.limits.offer.maxSegmentBytes);
       const phys = parentPhys === '' ? cand : `${parentPhys}/${cand}`;
       try {
-        // 'wx' = O_CREAT|O_EXCL: fails if anything (including a symlink) is already there.
-        const fh = await this.fs.open(this.abs(phys), 'wx');
+        const target = this.abs(phys);
+        // On Windows a symlink planted at this name is FOLLOWED by CREATE_NEW (a dangling one gets its target created), where on
+        // POSIX 'wx' = O_CREAT|O_EXCL fails with EEXIST for anything at all, links included. So there: refuse any existing entry
+        // first, and after the open check that what we hold is the regular file at that name (a link planted in between).
+        if (this.windows) {
+          const planted = await this.fs.lstat(target).then(
+            () => true,
+            (e: unknown) => {
+              if (errCode(e) === 'ENOENT') return false;
+              throw e;
+            },
+          );
+          if (planted) continue; // soft collision, like EEXIST
+        }
+        const fh = await this.fs.open(target, 'wx');
+        if (this.windows) {
+          try {
+            const [held, named] = await Promise.all([fh.stat(), this.fs.lstat(target)]);
+            if (!named.isFile() || named.isSymbolicLink() || named.ino !== held.ino) throw new PlacerError('write', 'The temporary folder changed unexpectedly.');
+          } catch (e) {
+            await fh.close().catch(() => undefined);
+            throw e;
+          }
+        }
         if (n > 0) this.renamed.push({ from: logical, to: phys });
         if (slash === -1) this.tops.set(logical, { name: logical, kind: 'file', phys });
         return fh;
@@ -439,7 +463,7 @@ export class Placer {
         await fh.close();
       }
       const tempReal = await this.fs.realpath(temp);
-      this.writer = new TempWriter(temp, tempReal, entries, this.fs, this.limits, this.platform === 'win32' || this.platform === 'darwin');
+      this.writer = new TempWriter(temp, tempReal, entries, this.fs, this.limits, this.platform === 'win32' || this.platform === 'darwin', this.platform === 'win32');
       await this.writer.begin();
     } catch (e) {
       await this.abort();
