@@ -160,27 +160,30 @@ export function resolveEndpoint(
     };
   }
 
+  // Everything below is for macOS and Linux, whose paths are POSIX paths whatever platform this code runs on (the tests inject
+  // `platform: 'linux'` and a fake file system on Windows too).
+  const posix = path.posix;
   const uid = env.getuid();
   const xdg = env.env.XDG_RUNTIME_DIR;
   const home = env.homedir();
   // Spec 3.1: prefer places the OS does not clean during a long session; os.tmpdir() is the last resort.
   // A relative XDG_* path is invalid per the XDG spec and would depend on cwd: treated as unset.
-  const abs = (v: string | undefined): v is string => !!v && path.isAbsolute(v);
+  const abs = (v: string | undefined): v is string => !!v && posix.isAbsolute(v);
   const candidates: string[] = [];
   if (env.platform === 'darwin') {
-    candidates.push(path.join(home, 'Library', 'Caches', 'openfile-ipc'));
+    candidates.push(posix.join(home, 'Library', 'Caches', 'openfile-ipc'));
   } else if (abs(xdg)) {
-    candidates.push(path.join(xdg, 'openfile'));
+    candidates.push(posix.join(xdg, 'openfile'));
   } else {
     const cache = env.env.XDG_CACHE_HOME;
-    candidates.push(path.join(abs(cache) ? cache : path.join(home, '.cache'), 'openfile-ipc'));
+    candidates.push(posix.join(abs(cache) ? cache : posix.join(home, '.cache'), 'openfile-ipc'));
   }
-  candidates.push(path.join(home, '.openfile-ipc'));
-  candidates.push(path.join(env.tmpdir(), `openfile-${uid ?? 'x'}`));
+  candidates.push(posix.join(home, '.openfile-ipc'));
+  candidates.push(posix.join(env.tmpdir(), `openfile-${uid ?? 'x'}`));
 
   const rejected: string[] = [];
   for (const dir of candidates) {
-    const longest = path.join(dir, socketName(hubId, MAX_GENERATION));
+    const longest = posix.join(dir, socketName(hubId, MAX_GENERATION));
     if (Buffer.byteLength(longest) > SOCKET_PATH_MAX_BYTES) {
       rejected.push(`${dir}: socket path would exceed ${SOCKET_PATH_MAX_BYTES} bytes`);
       continue;
@@ -194,10 +197,10 @@ export function resolveEndpoint(
       hubId,
       kind: 'unix',
       dir,
-      lockPath: path.join(dir, `of-${hubId}.lock`),
+      lockPath: posix.join(dir, `of-${hubId}.lock`),
       addressFor(generation: number): string {
         checkGeneration(generation);
-        return path.join(dir, socketName(hubId, generation));
+        return posix.join(dir, socketName(hubId, generation));
       },
       rejected,
     };
