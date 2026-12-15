@@ -34,7 +34,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 const TWO = [

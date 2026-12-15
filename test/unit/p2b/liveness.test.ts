@@ -23,7 +23,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 const TWO = [{ path: 'a.bin', kind: 'file' as const, size: 10 }];

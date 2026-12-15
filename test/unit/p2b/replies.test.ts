@@ -26,7 +26,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 const ONE = [{ path: 'a.txt', kind: 'file' as const, size: 3 }];

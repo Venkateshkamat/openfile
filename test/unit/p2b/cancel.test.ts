@@ -26,7 +26,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 async function small() {

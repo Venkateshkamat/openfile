@@ -32,7 +32,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 const file = (p: string, size: number): OfferEntry => ({ path: p, kind: 'file', size });

@@ -41,7 +41,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 const sparse = (file: string, bytes: number): void => {

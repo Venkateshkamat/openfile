@@ -22,7 +22,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 describe('p2b end-to-end: disk sources over real TCP', () => {

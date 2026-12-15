@@ -77,8 +77,12 @@ export function makeTmp(label = 'ofp2b'): string {
   return d;
 }
 
-export function cleanupTmp(): void {
-  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+/**
+ * Asynchronous on purpose: on Windows a source file stays locked until the sender's read loop closes it, which happens on the
+ * event loop just after a cancelled send settles. rmSync's retries sleep synchronously and would block that close.
+ */
+export async function cleanupTmp(): Promise<void> {
+  for (const d of tmpDirs.splice(0)) await fs.promises.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 /** Keys ending in '/' are directories; other keys are files with the given content. */

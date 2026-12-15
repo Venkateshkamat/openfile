@@ -29,7 +29,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 const DAY = 24 * 60 * 60_000;

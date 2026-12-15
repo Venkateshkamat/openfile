@@ -26,7 +26,7 @@ import {
 
 afterEach(async () => {
   await stopAll();
-  cleanupTmp();
+  await cleanupTmp();
 });
 
 function defer<T = void>(): { promise: Promise<T>; resolve(v: T): void } {
