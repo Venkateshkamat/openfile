@@ -92,6 +92,10 @@ window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
     case 'state':
       snapshot = m.snapshot;
       onSnapshot(m.snapshot);
+      if (editNamePending) {
+        editNamePending = false;
+        beginEditName();
+      }
       return;
     case 'progress':
       onProgress(m.items);
@@ -471,8 +475,14 @@ function handleAct(a: string, el: HTMLElement): void {
 
 // ---- name ------------------------------------------------------------------------------------------------------
 
+/** "Set Name" can reach a panel that has just opened and has no state yet: apply it once the first state arrives. */
+let editNamePending = false;
+
 function beginEditName(): void {
-  if (!snapshot) return;
+  if (!snapshot) {
+    editNamePending = true;
+    return;
+  }
   if (snapshot.onboardingNeeded) {
     render();
     focusById('namefield');
