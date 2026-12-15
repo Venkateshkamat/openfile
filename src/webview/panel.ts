@@ -80,6 +80,16 @@ function request(body: RequestBody): Promise<{ ok: boolean; error?: string; data
   });
 }
 
+// When the editor focuses this view (Set Name reveals and focuses it), it focuses our frame on its own schedule, which can
+// land after the name field was focused and leave focus on the page. While a name card is open and nothing inside has focus,
+// the field is where focus belongs.
+window.addEventListener('focus', () => {
+  const a = document.activeElement;
+  if (a && a !== document.body && a !== document.documentElement) return;
+  if (snapshot?.onboardingNeeded) focusById('namefield');
+  else if (ui.renaming) focusById('renamefield');
+});
+
 window.addEventListener('message', (event: MessageEvent<HostMessage>) => {
   const m = event.data;
   if (!m || typeof m !== 'object') return;
