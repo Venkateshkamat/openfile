@@ -375,6 +375,18 @@ describe('p2a discovery: sockets and lifecycle (spec section 6)', () => {
     assert.ok(ts2 >= ts1);
   });
 
+  it('own announce timestamps strictly increase: two different announces in one millisecond are not duplicates at the receiver', async () => {
+    const h = await started();
+    h.net.clearSent();
+    await h.d.updateSelf({ ...SELF, name: 'One' }, SELF_TCP);
+    await h.d.updateSelf({ ...SELF, name: 'Two' }, SELF_TCP); // same fake millisecond
+    const ann = sentOfKind(h.net.allSent(), 'announce').map((s) => decode(s) as { ts: number; name: string });
+    const byName = (n: string): number[] => [...new Set(ann.filter((a) => a.name === n).map((a) => a.ts))];
+    assert.equal(byName('One').length, 1, 'all copies of one packet share its timestamp');
+    assert.equal(byName('Two').length, 1);
+    assert.ok(byName('Two')[0]! > byName('One')[0]!);
+  });
+
   it('stop sends a signed bye through the group/broadcast, closes every socket, cancels timers and clears peers', async () => {
     const h = await started();
     h.d.setRefreshActive(true);

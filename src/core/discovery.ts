@@ -882,8 +882,13 @@ export class Discovery extends EventEmitter<DiscoveryEvents> {
 
   // ---- sending ------------------------------------------------------------------------------
 
+  /**
+   * Strictly increasing, one per packet we build (every copy of a packet that goes out on several interfaces shares it). Receivers
+   * drop a second unsolicited announce with the same (id, ts, address) as a duplicate, so two different announces in one
+   * millisecond (a rename right after another) would lose the later name at every peer that heard both.
+   */
   private nextTs(): number {
-    const ts = Math.max(Math.floor(this.scheduler.now()), this.lastOwnTs);
+    const ts = Math.max(Math.floor(this.scheduler.now()), this.lastOwnTs + 1);
     this.lastOwnTs = ts;
     return ts;
   }
