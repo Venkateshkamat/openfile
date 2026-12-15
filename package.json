@@ -2,7 +2,7 @@
   "name": "openfile",
   "displayName": "OpenFile",
   "description": "Send files and folders to people on the same Wi-Fi, straight from VS Code or Cursor. End-to-end encrypted, with a verification code, like AirDrop for your editor.",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "venkateshkamat",
   "icon": "media/icon.png",
   "author": "Venkatesh Kamat",
