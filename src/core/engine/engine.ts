@@ -817,7 +817,9 @@ export class Engine {
     this.server?.recheck();
     void this.requestRefresh(false);
     if (this.stateError) void this.recoverState();
-    else if (this.keystore.state === 'pending') void this.keystore.retry().catch((e) => this.log('warn', 'key retry failed', e));
+    // Before the state file has loaded the keystore cannot read its record (StateStore.load() must come first). Start-up loads
+    // the key right after the state, so a focus that arrives earlier has nothing to retry.
+    else if (this.stateLoaded && this.keystore.state === 'pending') void this.keystore.retry().catch((e) => this.log('warn', 'key retry failed', e));
     this.maybeFirstRun();
     this.markDirty();
   }

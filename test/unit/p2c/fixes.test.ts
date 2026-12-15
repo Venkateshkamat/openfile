@@ -234,3 +234,28 @@ describe('p2c fixes: refresh coalescing and windows that close under a send', fu
     await waitFor(() => aborted, 3000, 'the window\'s provider was told to stop');
   });
 });
+
+describe('p2c fixes: a focus before the state has loaded does not retry the key', function () {
+  this.timeout(20_000);
+
+  it('focus and panel-open during start-up: no throw, no "key retry failed" warning, and the key comes online once loaded', async () => {
+    const r = await makeRig({ state: { name: 'Sam' }, start: false });
+    rigs.push(r);
+    const started = r.engine.start(); // the state file is still loading from here on
+    assert.doesNotThrow(() => {
+      r.api.onFocus();
+      r.api.setPanelVisible(true, true);
+      r.api.onFocus();
+    });
+    await started;
+    await r.settle();
+    assert.deepEqual(
+      r.logs.filter((l) => /key retry failed|must complete before use/.test(l)),
+      [],
+      'nothing was logged',
+    );
+    const s = r.api.getSnapshot();
+    assert.equal(s.key.state, 'ready');
+    assert.equal(s.online, true);
+  });
+});
