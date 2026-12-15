@@ -89,6 +89,7 @@ export async function makeRig(o: RigOptions = {}): Promise<Rig> {
     transfer: { host: '127.0.0.1' },
     log: (level, m, e) => logs.push(`${level}: ${m}${e ? ` (${String(e)})` : ''}`),
   });
+  keepClockMovingDuringStop(engine, sched);
   const api = engine.window(o.windowId ?? 'window-0001');
   const events: EngineEvent[] = [];
   const notices: Notice[] = [];
@@ -120,6 +121,26 @@ export async function makeRig(o: RigOptions = {}): Promise<Rig> {
   };
   if (o.start !== false) await engine.start();
   return rig;
+}
+
+/**
+ * stop() may wait on the injected clock: a Windows rename retry (100/300/900 ms, when an antivirus scan holds state.json for a
+ * moment) or the bye flush limit. Nothing advances a FakeScheduler after a test, so without this a stop() that hit such a wait
+ * would hang the after-each hook (seen on Windows CI). Advance it while stop() is pending; the test is over by then.
+ */
+export function keepClockMovingDuringStop(engine: Engine, sched: FakeScheduler): void {
+  const stop = engine.stop.bind(engine);
+  engine.stop = async () => {
+    let done = false;
+    const p = stop().finally(() => {
+      done = true;
+    });
+    while (!done) {
+      await new Promise((r) => setTimeout(r, 20));
+      if (!done) sched.advance(500);
+    }
+    return p;
+  };
 }
 
 /** A raw sender (no engine) talking to `engine`'s TCP port. Its timers are real. */
