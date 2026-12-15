@@ -1087,6 +1087,24 @@ describe('p2a discovery: Connect by IP (spec section 6)', () => {
     ]);
   });
 
+  it('a loopback address goes out of the listener (bound to 0.0.0.0), never a socket bound to a LAN address (that send fails on Windows)', async () => {
+    const h = await started();
+    h.net.clearSent();
+    assert.deepEqual(await h.d.addManual('127.0.0.1:5555'), { ok: true, ip: '127.0.0.1', port: 5555 });
+    assert.equal(h.net.sender(ME_IP).sent.length, 0, 'the LAN-bound sender is not used');
+    const sent = h.net.listener.sent;
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0]!.address, '127.0.0.1');
+    assert.equal(sent[0]!.port, 5555);
+    assert.equal(decode(sent[0]!).kind, 'query');
+    // a query FROM a loopback address (the other editor on this computer) is answered the same way
+    h.net.clearSent();
+    h.net.deliver(query(qnOf(9), 41999), '127.0.0.1');
+    h.sched.advance(250);
+    assert.equal(h.net.sender(ME_IP).sent.length, 0, 'the LAN-bound sender is not used for the reply either');
+    assert.deepEqual(h.net.listener.sent.map((x) => [x.address, x.port]), [['127.0.0.1', 41999]]);
+  });
+
   it('the reply adds the peer tagged addedByIp and confirmed; the tag persists across later announces', async () => {
     const h = await started();
     const a = remote('Alex');

@@ -166,6 +166,12 @@ function interfaceSignature(list: readonly EligibleInterface[]): string {
     .join(';');
 }
 
+/** 127.0.0.0/8. */
+function isLoopbackIPv4(ip: string): boolean {
+  const a = parseIPv4(ip);
+  return a !== undefined && a >>> 24 === 127;
+}
+
 function sameSubnet(ip: string, iface: EligibleInterface): boolean {
   const a = parseIPv4(ip);
   const b = parseIPv4(iface.address);
@@ -905,7 +911,13 @@ export class Discovery extends EventEmitter<DiscoveryEvents> {
     const net = this.net;
     if (!net) return undefined;
     const match = net.senders.find((s) => sameSubnet(ip, s.iface));
-    return (match ?? net.senders[0])?.sock ?? net.listener;
+    if (match) return match.sock;
+    // A loopback destination (Connect by IP to 127.0.0.1: another editor on this computer) is not reachable from a socket
+    // bound to a LAN address on Windows (the send fails, EADDRNOTAVAIL: that address does not belong to the loopback
+    // interface), where Linux and macOS route it anyway. The listener is bound to 0.0.0.0, so the OS picks a source address
+    // that fits the route. Replies go to the reply port, which the query carries, so the source socket does not matter.
+    if (isLoopbackIPv4(ip)) return net.listener;
+    return net.senders[0]?.sock ?? net.listener;
   }
 
   private sendDatagram(
