@@ -91,7 +91,8 @@ describe('hub election lock (spec 3.2 step 3)', function () {
     fs.writeFileSync(lock, `${process.pid}\nlive\n`);
     const fake = new FakeScheduler(Date.now());
     assert.equal((await acquireLock(lock, ctxFor({ scheduler: fake }))).kind, 'busy');
-    fake.advance(DEFAULT_LIMITS.ipc.lockStaleMs + 1);
+    // A margin, not +1 ms: on Windows a file's mtime can be a few ms ahead of Date.now() (different clock precision).
+    fake.advance(DEFAULT_LIMITS.ipc.lockStaleMs + 1_000);
     assert.equal((await acquireLock(lock, ctxFor({ scheduler: fake }))).kind, 'held');
   });
 
