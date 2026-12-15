@@ -115,7 +115,7 @@ describe('p1 validation: tsconfig, mocha, gitignore, media', () => {
     assert.equal(png[25], 6, 'RGBA');
     const svg = read('media/activity.svg');
     assert.match(svg, /currentColor/);
-    assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgb\(|fill="(?!none)/.test(svg), 'hard-coded colour in activity.svg');
+    assert.ok(!/#[0-9a-fA-F]{3,8}\b|rgb\(|fill="(?!none|currentColor)/.test(svg), 'hard-coded colour in activity.svg');
     assert.ok(!/<script|on\w+=/.test(svg));
   });
 

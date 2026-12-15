@@ -1,6 +1,6 @@
 // Generates media/icon.png (256x256) and media/activity.svg (24x24, monochrome).
-// The icon is an Apple-style rounded square (superellipse) with a blue gradient and a white
-// "share" glyph: an up-arrow rising out of an open tray. Pure Node, no dependencies:
+// The icon ("R1") is a near-black rounded square (superellipse) with a faint red dot grid and two devices
+// joined by a dotted red arc with an arrowhead. Pure Node, no dependencies, supersampled rasterizer:
 //   node scripts/make-icon.js
 'use strict';
 const fs = require('fs');
@@ -9,37 +9,32 @@ const zlib = require('zlib');
 
 const SIZE = 256;
 const SS = 6; // supersampling per axis (anti-aliasing)
+const K = SIZE / 100; // design space (100 x 100) -> pixels
 
-// Apple's icon shape is a continuous-curvature rounded square; a superellipse with n=5 is a close match.
+// The tile is a continuous-curvature rounded square; a superellipse with n=5 is a close match.
 const HALF = 126; // 2px margin
 const EXPONENT = 5;
 
-const BG_TOP = [0x64, 0xd2, 0xff]; // #64D2FF
-const BG_BOTTOM = [0x0a, 0x84, 0xff]; // #0A84FF
-const WHITE = [255, 255, 255];
+// "R1": a near-black tile with a faint red dot grid; two devices joined by a dotted arc with an arrowhead.
+const TILE = [0x0b, 0x0b, 0x0c]; // #0B0B0C
+const GRID = [0x5a, 0x1a, 0x18]; // #5A1A18
+const RED = [0xff, 0x45, 0x3a]; // #FF453A
 
-const STROKE = 15;
-const R = STROKE / 2;
-
-// Glyph geometry in pixel coordinates. Each stroke is a polyline drawn with round caps and joins.
-const TRAY = [
-  [72, 124],
-  [72, 176],
-  [184, 176],
-  [184, 124],
-];
-const SHAFT = [
-  [128, 156],
-  [128, 62],
-];
+// Everything below is in design units (100 x 100).
+const GRID_STEP = 10;
+const GRID_OFFSET = 5;
+const GRID_R = 1;
+const STROKE = 4;
+const HW = STROKE / 2;
+const LEFT = { x: 28, y: 64, r: 8 }; // hollow device
+const RIGHT = { x: 72, y: 64, r: 8 }; // filled device
+const ARC = { p0: [33, 54], c: [50, 24], p1: [67, 54], dash: 2, gap: 7 };
 const HEAD = [
-  [92, 98],
-  [128, 62],
-  [164, 98],
+  [59, 50],
+  [67, 54],
+  [68, 45],
 ];
-const STROKES = [TRAY, SHAFT, HEAD];
 
-const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 
 function distToSegment(px, py, a, b) {
@@ -50,13 +45,43 @@ function distToSegment(px, py, a, b) {
   return Math.hypot(px - (a[0] + t * dx), py - (a[1] + t * dy));
 }
 
-function distToGlyph(x, y) {
+function distToPolyline(x, y, poly) {
   let d = Infinity;
-  for (const poly of STROKES) {
-    for (let i = 0; i < poly.length - 1; i++) d = Math.min(d, distToSegment(x, y, poly[i], poly[i + 1]));
-  }
+  for (let i = 0; i < poly.length - 1; i++) d = Math.min(d, distToSegment(x, y, poly[i], poly[i + 1]));
   return d;
 }
+
+// The dashed arc: flatten the quadratic curve, then cut the flattened path into dashes by arc length
+// (SVG semantics: a dash of length `dash`, then a gap of `gap`, starting at the first point; round caps add HW at each end).
+function quad(t) {
+  const u = 1 - t;
+  return [
+    u * u * ARC.p0[0] + 2 * u * t * ARC.c[0] + t * t * ARC.p1[0],
+    u * u * ARC.p0[1] + 2 * u * t * ARC.c[1] + t * t * ARC.p1[1],
+  ];
+}
+function dashedArc() {
+  const N = 600;
+  const pts = [];
+  for (let i = 0; i <= N; i++) pts.push(quad(i / N));
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  const total = cum[cum.length - 1];
+  const dashes = [];
+  for (let s = 0; s < total; s += ARC.dash + ARC.gap) {
+    const e = Math.min(s + ARC.dash, total);
+    const poly = [];
+    for (let i = 0; i < pts.length; i++) if (cum[i] >= s && cum[i] <= e) poly.push(pts[i]);
+    if (poly.length < 2) {
+      // a dash shorter than one flattening step: a dot
+      const i = cum.findIndex((c) => c >= s);
+      poly.push(pts[i], pts[i]);
+    }
+    dashes.push(poly);
+  }
+  return dashes;
+}
+const DASHES = dashedArc();
 
 function insideShape(x, y) {
   const u = Math.abs(x - SIZE / 2) / HALF;
@@ -64,18 +89,28 @@ function insideShape(x, y) {
   return Math.pow(u, EXPONENT) + Math.pow(v, EXPONENT) <= 1;
 }
 
+function inGridDot(dx, dy) {
+  // nearest grid centre: offset + k * step
+  const cx = GRID_OFFSET + Math.round((dx - GRID_OFFSET) / GRID_STEP) * GRID_STEP;
+  const cy = GRID_OFFSET + Math.round((dy - GRID_OFFSET) / GRID_STEP) * GRID_STEP;
+  return Math.hypot(dx - cx, dy - cy) <= GRID_R;
+}
+
+function inRed(dx, dy) {
+  if (Math.abs(Math.hypot(dx - LEFT.x, dy - LEFT.y) - LEFT.r) <= HW) return true; // hollow circle, stroke 4
+  if (Math.hypot(dx - RIGHT.x, dy - RIGHT.y) <= RIGHT.r) return true; // filled circle
+  for (const d of DASHES) if (distToPolyline(dx, dy, d) <= HW) return true;
+  return distToPolyline(dx, dy, HEAD) <= HW;
+}
+
 /** RGBA of one sample point (x, y in pixel units). */
 function sample(x, y) {
   if (!insideShape(x, y)) return [0, 0, 0, 0];
-  // vertical blue gradient with a slight diagonal lean so it feels lit from the top left
-  let c = mix(BG_TOP, BG_BOTTOM, clamp01((y + (x - SIZE / 2) * 0.12) / SIZE));
-  // soft top highlight
-  c = mix(c, WHITE, 0.16 * clamp01(1 - y / (SIZE * 0.55)));
-  const d = distToGlyph(x, y);
-  // soft drop shadow: the glyph shifted down, blurred
-  const ds = distToGlyph(x, y - 5);
-  c = mix(c, [0, 60, 160], 0.28 * clamp01(1 - (ds - R) / 9));
-  if (d <= R) c = WHITE;
+  const dx = x / K;
+  const dy = y / K;
+  let c = TILE;
+  if (inGridDot(dx, dy)) c = GRID;
+  if (inRed(dx, dy)) c = RED;
   return [c[0], c[1], c[2], 255];
 }
 
@@ -139,11 +174,13 @@ const iconOut = path.join(mediaDir, 'icon.png');
 fs.writeFileSync(iconOut, png);
 console.log(`wrote ${iconOut} (${png.length} bytes)`);
 
-// Activity bar glyph: same tray + arrow, 24x24, drawn with currentColor so VS Code themes it.
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M5 13.5v4.75A1.75 1.75 0 0 0 6.75 20h10.5A1.75 1.75 0 0 0 19 18.25V13.5"/>
-  <path d="M12 16V4"/>
-  <path d="M7.75 8.25 12 4l4.25 4.25"/>
+// Activity bar glyph: the same two devices and dotted arc, 24x24, drawn with currentColor so VS Code themes it. Balanced in the
+// box (the drawing spans y 5.7 to 18.5, centred on 12) and with the arrowhead clear of the filled device.
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="6.5" cy="15.5" r="2.2"/>
+  <circle cx="17.5" cy="15.5" r="2.2" fill="currentColor"/>
+  <path d="M8 10.5Q12 2.5 16 10.5" stroke-dasharray="0.6 2.4"/>
+  <path d="M13.8 9.4l2.2 1.1.3-2.4"/>
 </svg>
 `;
 const svgOut = path.join(mediaDir, 'activity.svg');
