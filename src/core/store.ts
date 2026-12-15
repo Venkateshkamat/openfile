@@ -357,7 +357,7 @@ export class StateStore {
       try {
         // copyFile with EXCL so an earlier backup is never overwritten (rename would clobber it).
         await this.fs.copyFile(this.filePath, p, fsConstants.COPYFILE_EXCL);
-        if (move) await this.fs.unlink(this.filePath);
+        if (move) await this.abandonOriginal(p);
         return p;
       } catch (e) {
         if ((e as NodeJS.ErrnoException).code === 'EEXIST') continue;
@@ -366,6 +366,24 @@ export class StateStore {
       }
     }
     return undefined;
+  }
+
+  /**
+   * Remove state.json once its backup copy exists. On Windows an unlinked file stays "delete pending" while anything (an
+   * antivirus scan of the copy we just made, an indexer) still has it open, and the next save's rename onto that name is
+   * refused until then. Renaming the original onto its own backup copy (same bytes, a name we just reserved) frees the name at
+   * once; if that fails, fall back to the unlink.
+   */
+  private async abandonOriginal(backupPath: string): Promise<void> {
+    if (this.platform === 'win32') {
+      try {
+        await this.fs.rename(this.filePath, backupPath);
+        return;
+      } catch {
+        /* fall back to unlink */
+      }
+    }
+    await this.fs.unlink(this.filePath);
   }
 
   // ---- read access --------------------------------------------------------------------------

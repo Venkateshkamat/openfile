@@ -100,6 +100,36 @@ describe('p2a store: load', () => {
 });
 
 describe('p2a store: corrupt and invalid files', () => {
+  it('Windows: the unusable original is renamed onto its backup, not unlinked (an unlinked name stays delete-pending there)', async () => {
+    fs.writeFileSync(file(), '{ not json');
+    // Model Windows: once state.json has been unlinked, nothing can be renamed onto that name (it is delete-pending).
+    let pending = false;
+    const calls: string[] = [];
+    const winFs: StoreFs = {
+      ...(fsp as unknown as StoreFs),
+      unlink: (async (p: string) => {
+        calls.push(`unlink ${path.basename(p)}`);
+        if (p === file()) pending = true;
+        return fsp.unlink(p);
+      }) as StoreFs['unlink'],
+      rename: (async (from: string, to: string) => {
+        calls.push(`rename ${path.basename(from)} -> ${path.basename(to)}`);
+        if (pending && to === file()) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' });
+        return fsp.rename(from, to);
+      }) as StoreFs['rename'],
+    };
+    const s = new StateStore({ dir, fs: winFs, now: () => 1234, platform: 'win32' });
+    const r = await s.load();
+    assert.equal(r.status, 'recovered');
+    assert.equal(r.backupPath, `${file()}.corrupt-1234`);
+    assert.equal(fs.readFileSync(r.backupPath!, 'utf8'), '{ not json');
+    assert.equal(fs.existsSync(file()), false, 'original moved away');
+    assert.ok(calls.includes('rename state.json -> state.json.corrupt-1234'), calls.join(', '));
+    assert.ok(!calls.includes('unlink state.json'), calls.join(', '));
+    await s.setName('New'); // would be refused (and retried on a timer) if the name were delete-pending
+    assert.equal(JSON.parse(fs.readFileSync(file(), 'utf8')).name, 'New');
+  });
+
   it('invalid JSON -> backed up as state.json.corrupt-<ts>, fresh state, warning', async () => {
     fs.writeFileSync(file(), '{ not json');
     const s = mk({ now: () => 1234 });
