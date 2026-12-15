@@ -312,6 +312,8 @@ export interface DiscoveryOptions {
   /** Uniform integer in [0, maxExclusive). */
   randomInt?: (maxExclusive: number) => number;
   log?: (message: string) => void;
+  /** Defaults to this process's platform; tests set it. */
+  platform?: NodeJS.Platform;
 }
 
 /** Parse the Connect-by-IP input "a.b.c.d" or "a.b.c.d:port" (spec §6). */
@@ -440,6 +442,7 @@ export class Discovery extends EventEmitter<DiscoveryEvents> {
   private readonly rndBytes: (n: number) => Buffer;
   private readonly rndInt: (maxExclusive: number) => number;
   private readonly log: (message: string) => void;
+  private readonly platform: NodeJS.Platform;
 
   // identity / announce content
   private self: SelfInfo | undefined;
@@ -493,6 +496,7 @@ export class Discovery extends EventEmitter<DiscoveryEvents> {
     this.rndBytes = opts.randomBytes ?? ((n) => nodeRandomBytes(n));
     this.rndInt = opts.randomInt ?? ((max) => nodeRandomInt(max));
     this.log = opts.log ?? (() => undefined);
+    this.platform = opts.platform ?? process.platform;
     const d = this.limits.discovery;
     this.listenPort = d.port;
     this.status = { state: 'stopped', port: d.port };
@@ -778,14 +782,18 @@ export class Discovery extends EventEmitter<DiscoveryEvents> {
       sock.on('error', (err: Error) => this.onSocketError(net, where, err));
       sock.on('message', (msg: Buffer, rinfo: { address: string; port: number }) => this.onDatagram(net, msg, rinfo));
     }
+    let binding: 'listener' | 'reply' = 'listener';
     try {
       await bindSocket(listener, d.port, '0.0.0.0');
+      binding = 'reply';
       await bindSocket(reply, 0, '0.0.0.0');
       net.replyPort = reply.address().port;
     } catch (e) {
       await this.closeNet();
       const code = (e as NodeJS.ErrnoException).code;
-      const inUse = code === 'EADDRINUSE';
+      // Windows reports a shared-port bind that conflicts with another program's exclusive bind (or a port in a reserved range)
+      // as EACCES, where Linux and macOS say EADDRINUSE: for the discovery port that is "in use" too.
+      const inUse = code === 'EADDRINUSE' || (this.platform === 'win32' && code === 'EACCES' && binding === 'listener');
       // A failed bind is not a send error: leave no stale health state behind.
       this.needsRebuild = false;
       this.lastSendError = undefined;

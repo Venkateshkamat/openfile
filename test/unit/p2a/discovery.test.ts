@@ -259,8 +259,20 @@ describe('p2a discovery: sockets and lifecycle (spec section 6)', () => {
     assert.equal(sentOfKind(h.net.allSent(), 'announce').length > 0, true);
   });
 
+  it('Windows reports a port held by another program as EACCES: that is port-in-use too (but a reply-socket EACCES is not)', async () => {
+    const h = harness({ platform: 'win32' });
+    h.net.bindError = (s) => (s.isListener ? errno('EACCES') : undefined);
+    const st = await h.d.start(SELF, h.me, SELF_TCP);
+    assert.equal(st.state, 'unavailable');
+    assert.equal(st.reason, 'port-in-use');
+    assert.equal(st.message, 'Discovery unavailable on this computer (port 41917 in use)');
+    const r = harness({ platform: 'win32' });
+    r.net.bindError = (s) => (s.role === 'reply' ? errno('EACCES') : undefined);
+    assert.equal((await r.d.start(SELF, r.me, SELF_TCP)).reason, 'bind-failed');
+  });
+
   it('other bind failures are unavailable/bind-failed', async () => {
-    const h = harness();
+    const h = harness({ platform: 'linux' });
     h.net.bindError = (s) => (s.isListener ? errno('EACCES') : undefined);
     const st = await h.d.start(SELF, h.me, SELF_TCP);
     assert.equal(st.state, 'unavailable');
@@ -1439,7 +1451,7 @@ describe('p2a discovery: dedicated unicast reply socket', () => {
   });
 
   it('a reply socket that cannot bind makes discovery unavailable and closes everything', async () => {
-    const h = harness();
+    const h = harness({ platform: 'linux' });
     h.net.bindError = (s) => (s.role === 'reply' ? errno('EACCES') : undefined);
     const st = await h.d.start(SELF, h.me, SELF_TCP);
     assert.equal(st.state, 'unavailable');
