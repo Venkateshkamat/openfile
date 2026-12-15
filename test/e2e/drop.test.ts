@@ -16,8 +16,12 @@ cdpSuite('e2e: dropping real files (CDP, VS Code)', function () {
   const ev = <T>(js: string): Promise<T> => evalInWebview<T>(c, s, js);
 
   const target = async (): Promise<{ x: number; y: number }> => {
-    const r = await ev<{ x: number; y: number }>(`const d = D.querySelector('.drop') || D.getElementById('scroller'); const b = d.getBoundingClientRect(); return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) };`);
-    return r;
+    // The panel may still be rendering (after the previous test reset it) on a slow runner: wait for the drop zone to exist.
+    return until(
+      async () => (await ev<{ x: number; y: number } | null>(`const d = D.querySelector('.drop') || D.getElementById('scroller'); if (!d) return null; const b = d.getBoundingClientRect(); return b.width && b.height ? { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } : null;`)) ?? undefined,
+      'the drop zone',
+      20_000,
+    );
   };
   const drop = async (...files: string[]): Promise<void> => {
     const t = await target();
