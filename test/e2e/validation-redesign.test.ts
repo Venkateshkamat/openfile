@@ -281,6 +281,11 @@ cdpSuite('e2e: redesign validation (VS Code)', function () {
     const searching = { discovery: { ...base.discovery, roundSettled: false }, peers: [mkPeer(0, 'Alex')] };
     const settled = { discovery: { ...base.discovery, roundSettled: true }, peers: [mkPeer(0, 'Alex')] };
     const anims = () => wv<Array<{ name: string; state: string }>>(`return D.getAnimations().map((a) => ({ name: a.animationName, state: a.playState }));`);
+    // CI machines often run with OS animations off (Windows Server, hosted macOS images), which Chromium reports as
+    // prefers-reduced-motion: reduce, and the panel then rightly shows no spinner. Record what the OS says, and state the
+    // preference explicitly so this test checks the panel, not the machine.
+    const osReducedMotion = await wv<boolean>(`return W.matchMedia('(prefers-reduced-motion: reduce)').matches;`);
+    await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] }, s);
     // The panel is visible for this part (a real "visibility" message is held back by freeze, so say it ourselves).
     await post({ type: 'visibility', visible: true });
     await inject(settled);
@@ -304,7 +309,7 @@ cdpSuite('e2e: redesign validation (VS Code)', function () {
     const reduced = await anims();
     await c.send('Emulation.setEmulatedMedia', { features: [] }, s);
     await freeze(false);
-    FINDINGS.animation = { settled: a0, searching: a1, waiting: a2, hidden, reduced };
+    FINDINGS.animation = { osReducedMotion, settled: a0, searching: a1, waiting: a2, hidden, reduced };
     save();
     assert.deepEqual(a0, [], 'settled: no animation');
     assert.deepEqual(a1.map((x) => `${x.name}:${x.state}`), ['rot:running'], 'discovering: only the spinner');
