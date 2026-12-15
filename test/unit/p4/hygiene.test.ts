@@ -49,14 +49,19 @@ describe('p4 hygiene: no global timers (spec §2.1)', () => {
   });
 
   it('the webview stylesheet has no infinite animation except the discovery spinner, and no external resources', () => {
-    const css = read('src/webview/panel.css');
+    const css = read('src/webview/panel.css').replace(/\/\*[\s\S]*?\*\//g, '');
     const infinite = [...css.matchAll(/[^{}]*\{[^{}]*animation[^{}]*infinite[^{}]*\}/g)].map((m) => m[0].trim().split('{')[0]!.trim());
     assert.deepEqual(infinite, ['.spin']);
     assert.ok(!/@import|url\(\s*['"]?(https?:|\/\/)|@font-face/.test(css));
     assert.match(css, /prefers-reduced-motion/);
     assert.match(css, /\.paused/);
-    assert.ok(!/backdrop-filter/.test(css.replace(/\.glass\s*\{[^}]*\}/, '').replace(/\.banner\s*\{[^}]*\}/, '').replace(/body\.vscode-high[^{]*\{[^}]*\}/g, '')), 'backdrop-filter only on glass cards and banners');
-    assert.ok(!/\.row[^{]*\{[^}]*backdrop-filter/.test(css), 'never per row');
+    // The schematic look is opaque: no blur, no translucent colours, no opacity.
+    assert.ok(!/backdrop-filter|filter\s*:|rgba\(|hsla\(|\bopacity\s*:|box-shadow|text-shadow/.test(css), 'opaque surfaces only');
+    // Gradients: the static dot grid and the dotted progress bar, nothing else.
+    const gradients = [...css.matchAll(/([^{}]*)\{[^{}]*(?:linear|radial|conic)-gradient[^{}]*\}/g)].map((m) => m[1]!.trim());
+    assert.deepEqual(gradients.sort(), ['.bar i', '.pane::before']);
+    assert.ok(!/@keyframes (?!rot\b)/.test(css), 'only the spinner has keyframes');
+    assert.ok(!/transition\s*:/.test(css.replace(/@media \(prefers-reduced-motion[\s\S]*?\n\}/, '')), 'no transitions');
   });
 });
 
@@ -90,7 +95,7 @@ describe('p4 hygiene: webview security (spec §8)', () => {
   });
 
   it('the vscode-free host modules really do not import vscode', () => {
-    for (const f of ['protocol', 'pull', 'forwarder', 'notify-logic', 'status-logic', 'command-logic', 'staging', 'actions', 'html', 'format', 'avatar', 'testmode']) {
+    for (const f of ['protocol', 'pull', 'forwarder', 'notify-logic', 'status-logic', 'command-logic', 'staging', 'actions', 'html', 'format', 'testmode']) {
       assert.ok(!/from ['"]vscode['"]/.test(code(`src/host/${f}.ts`)), `${f}.ts imports vscode`);
     }
     for (const f of [...files('src/core'), ...files('src/hub')]) assert.ok(!/from ['"]vscode['"]/.test(code(f)), `${f} imports vscode`);

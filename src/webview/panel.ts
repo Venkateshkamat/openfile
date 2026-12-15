@@ -1,4 +1,4 @@
-// The OpenFile sidebar (Design B "Glass List"), running inside the VS Code webview (spec §8).
+// The OpenFile sidebar (the "schematic" design), running inside the VS Code webview (spec §8).
 //
 //   * everything shown is rendered from engine snapshots pushed by the host (render.ts);
 //   * sections are re-rendered only when their HTML changed; progress never re-renders (CSSOM width + text);
@@ -8,11 +8,9 @@
 
 import type { EngineSnapshot, PromptAnswer } from '../core/engine/types';
 import { DEFAULT_LIMITS } from '../core/limits';
-import { ME_GRADIENT, initials } from '../host/avatar';
 import { formatBytesOf, formatEta, percent } from '../host/format';
 import type { HostMessage, Platform, RequestBody, ResultData, StagedDiskView, TestDropFile } from '../host/protocol';
 import { walkRoot, type DropEntry, type EntryLike, type WalkedRoot } from './dnd';
-import { esc } from './esc';
 import { planPull } from './pullplan';
 import { SECTIONS, helpIsOpen, initialUi, renderAll, type Note, type ProgressInfo, type SectionId, type StagedView, type UiState } from './render';
 import { UiScheduler } from './timers';
@@ -55,14 +53,14 @@ let rendered = false;
 
 const app = document.getElementById('app') as HTMLElement;
 app.innerHTML =
-  '<div class="pane" id="pane"><div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>' +
+  '<div class="pane" id="pane">' +
   '<div class="pane-in" id="scroller" data-screen="starting">' +
   SECTIONS.map((id) => `<div class="sec" id="sec-${id}" data-section="${id}"${id === 'alerts' || id === 'incoming' ? ' aria-live="polite"' : ''}></div>`).join('') +
   '</div></div>';
 const pane = document.getElementById('pane') as HTMLElement;
 const scroller = document.getElementById('scroller') as HTMLElement;
 const sectionEls = Object.fromEntries(SECTIONS.map((id) => [id, document.getElementById(`sec-${id}`) as HTMLElement])) as Record<SectionId, HTMLElement>;
-const signature: Record<SectionId, string> = { alerts: '', incoming: '', cards: '', me: '', drop: '', nearby: '', recent: '', help: '' };
+const signature: Record<SectionId, string> = { header: '', alerts: '', incoming: '', cards: '', me: '', drop: '', nearby: '', recent: '', help: '' };
 
 document.addEventListener('securitypolicyviolation', () => {
   cspViolations++;
@@ -214,21 +212,6 @@ function focusKey(el: Element | null): string | undefined {
   return undefined;
 }
 
-/** A banner slides in once, when it first appears; later re-renders of the same banner do not replay it. */
-const seenBanners = new Set<string>();
-function markNewBanners(el: HTMLElement): void {
-  const present = new Set<string>();
-  for (const b of Array.from(el.querySelectorAll<HTMLElement>('.banner[data-key]'))) {
-    const key = b.dataset.key ?? '';
-    present.add(key);
-    if (!seenBanners.has(key)) {
-      seenBanners.add(key);
-      if (rendered) b.classList.add('enter'); // not for the very first paint after a reload
-    }
-  }
-  for (const k of [...seenBanners]) if (!present.has(k)) seenBanners.delete(k);
-}
-
 function patch(id: SectionId, html: string): void {
   if (signature[id] === html) return;
   const el = sectionEls[id];
@@ -237,7 +220,6 @@ function patch(id: SectionId, html: string): void {
   const sel = active instanceof HTMLInputElement && key ? { start: active.selectionStart, end: active.selectionEnd } : undefined;
   el.innerHTML = html;
   signature[id] = html;
-  if (id === 'incoming') markNewBanners(el);
   if (key) {
     for (const cand of Array.from(el.querySelectorAll<HTMLElement>('[data-fk],[data-act]'))) {
       if (focusKey(cand) === key) {
@@ -294,6 +276,15 @@ function applyProgress(now: number): void {
       const text = total > 0 ? `${formatBytesOf(bytes, total)}${eta ? ` · ${eta}` : ''}` : '';
       if (label.textContent !== text) label.textContent = text;
     }
+  }
+  // The schematic's connector label for the same transfers: text only, the SVG is never re-rendered for progress.
+  for (const el of Array.from(scroller.querySelectorAll<SVGTextElement>('text[data-pct]'))) {
+    const id = el.dataset.pct ?? '';
+    const t = snapshot.transfers.find((x) => x.id === id);
+    const p = progress.get(id);
+    const total = p ? p.totalBytes : (t?.totalBytes ?? 0);
+    const text = total > 0 ? `${percent(p ? p.bytes : (t?.bytes ?? 0), total)}%` : '';
+    if (el.textContent !== text) el.textContent = text;
   }
 }
 
@@ -508,8 +499,7 @@ async function saveName(rename: boolean): Promise<void> {
   if (name === '') {
     ui.nameError = 'Enter a name to continue.';
     render();
-    const f = document.getElementById(rename ? 'renamefield' : 'namefield');
-    f?.animate([{ transform: 'translateX(-6px)' }, { transform: 'translateX(6px)' }, { transform: 'none' }], { duration: 220 });
+    focusById(rename ? 'renamefield' : 'namefield');
     return;
   }
   ui.nameError = '';
@@ -740,17 +730,11 @@ document.addEventListener('input', (e) => {
   if (t.id === 'namefield' || t.id === 'renamefield') {
     ui.nameDraft = t.value;
     if (ui.nameError) ui.nameError = '';
-    const av = document.getElementById('onbav');
-    if (av && t.id === 'namefield') av.innerHTML = renderAvatarPreview(t.value);
   } else if (t.id === 'ipfield') {
     ui.ipDraft = t.value;
     if (ui.ipError) ui.ipError = '';
   }
 });
-
-function renderAvatarPreview(name: string): string {
-  return `<div class="av av68 g${ME_GRADIENT}" aria-hidden="true">${esc(initials(name.trim() || '?'))}</div>`;
-}
 
 // ---- test mode hooks --------------------------------------------------------------------------------------------
 

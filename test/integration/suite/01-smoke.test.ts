@@ -64,7 +64,7 @@ describe('OpenFile smoke (fresh profile)', function () {
     }, 'the main layout');
     assert.equal(main.me?.name, 'Tester');
     assert.equal(main.me?.discoverable, true);
-    assert.ok(main.dropzone && /Drop files to share/.test(main.dropzone.text));
+    assert.ok(main.dropzone && /Drop files here/.test(main.dropzone.text));
     assert.match(main.footnote, /Everyone on this Wi-Fi can see you/);
     assert.equal(main.cspViolations, 0);
 

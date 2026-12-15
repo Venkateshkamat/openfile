@@ -71,7 +71,7 @@ describe('OpenFile dropped files over the pull path (headless peer)', function (
     }, 'the peer row in the panel');
     assert.equal(row.name, 'Peer');
     assert.match(row.sub, /Peer-Mac · Cursor/);
-    assert.ok(row.badges.includes('New device') && row.badges.includes('added by IP'), JSON.stringify(row.badges));
+    assert.ok(row.badges.includes('New') && row.badges.includes('added by IP'), JSON.stringify(row.badges));
 
     // Stage synthetic dropped files: a folder tree with an empty file and an empty folder, plus a lone file.
     const files = [

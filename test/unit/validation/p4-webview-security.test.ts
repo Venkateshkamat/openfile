@@ -25,8 +25,8 @@ const HOSTILE = [
   'A'.repeat(5000),
 ];
 
-const ALLOWED_TAGS = new Set(['div', 'span', 'button', 'input', 'svg', 'path', 'circle', 'rect', 'b', 'p', 'i', 'h2']);
-const ALLOWED_ATTR = /^(class|id|type|role|title|value|placeholder|maxlength|autocomplete|spellcheck|inputmode|disabled|focusable|viewbox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|d|cx|cy|r|x|y|width|height|rx|data-[a-z-]+|aria-[a-z]+)$/i;
+const ALLOWED_TAGS = new Set(['div', 'span', 'button', 'input', 'svg', 'path', 'circle', 'rect', 'text', 'b', 'p', 'i', 'h2']);
+const ALLOWED_ATTR = /^(class|id|type|role|title|value|placeholder|maxlength|autocomplete|spellcheck|inputmode|disabled|focusable|viewbox|fill|stroke|stroke-width|stroke-linecap|stroke-linejoin|stroke-dasharray|text-anchor|d|cx|cy|r|x|y|width|height|rx|data-[a-z-]+|aria-[a-z]+)$/i;
 
 interface Tag {
   name: string;

@@ -25,7 +25,9 @@ export function revealLabel(platform: Platform): string {
 
 /** The incoming-request notification. Unverified senders can only be compared in the panel, so no Accept there. */
 export function incomingNotification(p: PromptView): NotificationSpec {
-  const message = `${p.peerLabel} (${p.device}) wants to send you ${itemsLabel(p.itemCount)} (${formatBytes(p.totalBytes)}). Code ${p.sas}.`;
+  // A remembered (pinned) sender has no code to compare, so none is shown; the code is only for a new or flagged device.
+  const code = p.needsVerification ? ` Code ${p.sas}.` : '';
+  const message = `${p.peerLabel} (${p.device}) wants to send you ${itemsLabel(p.itemCount)} (${formatBytes(p.totalBytes)}).${code}`;
   return {
     severity: p.trust === 'flagged' ? 'warning' : 'info',
     message: p.warning ? `${message} ${p.warning}` : message,

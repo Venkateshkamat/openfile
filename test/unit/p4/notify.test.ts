@@ -22,9 +22,13 @@ const result = (o: Partial<Result> = {}): Result => ({ kind: 'transfer-result', 
 
 describe('p4 notifications: incoming request', () => {
   it('the text follows the spec sentence', () => {
-    const n = incomingNotification(prompt());
+    const n = incomingNotification(prompt({ needsVerification: true, trust: 'new', acceptLabel: 'Accept · code matches' }));
     assert.equal(n.message, 'Jordan (Mac mini · Cursor) wants to send you 2 items (312.6 MB). Code 482 913.');
     assert.equal(n.severity, 'info');
+  });
+
+  it('a remembered (pinned) sender shows no code: there is nothing to compare', () => {
+    assert.equal(incomingNotification(prompt()).message, 'Jordan (Mac mini · Cursor) wants to send you 2 items (312.6 MB).');
   });
 
   it('a pinned sender gets [Accept] [Decline] [Details]', () => {

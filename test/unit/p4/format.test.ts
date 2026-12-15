@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fc from 'fast-check';
 import { describe, it } from 'mocha';
-import { GRADIENTS, ME_GRADIENT, hashString, initials, peerGradient } from '../../../src/host/avatar';
 import { formatBytes, formatBytesOf, formatEta, formatRelative, itemsLabel, percent, safeCode } from '../../../src/host/format';
 
 describe('p4 formatting: sizes are SI (KB = 1000 B, like Finder)', () => {
@@ -79,31 +78,5 @@ describe('p4 formatting: sizes are SI (KB = 1000 B, like Finder)', () => {
     assert.equal(safeCode('482 913'), '482 913');
     assert.equal(safeCode('<b>'), '');
     assert.equal(safeCode(undefined), '');
-  });
-});
-
-describe('p4 avatars: initials and colours', () => {
-  it('initials', () => {
-    assert.equal(initials('Sam'), 'S');
-    assert.equal(initials('sam lee'), 'SL');
-    assert.equal(initials('  Priya   Rao Kumar '), 'PR');
-    assert.equal(initials(''), '?');
-    assert.equal(initials('   '), '?');
-    assert.equal(initials('élan'), 'É');
-    assert.equal(initials('😀 smile'), '😀S');
-    assert.equal(initials('日本 語'), '日語');
-  });
-
-  it('initials are at most two letters and never throw', () => {
-    fc.assert(fc.property(fc.string(), (s) => Array.from(initials(s)).length <= 2 && initials(s).length > 0));
-  });
-
-  it('gradients are stable, in range, and peers never take the "me" gradient', () => {
-    assert.equal(hashString('abc'), hashString('abc'));
-    assert.notEqual(hashString('abc'), hashString('abd'));
-    assert.equal(ME_GRADIENT, GRADIENTS - 1);
-    fc.assert(fc.property(fc.string(), (s) => { const g = peerGradient(s); return Number.isInteger(g) && g >= 0 && g < ME_GRADIENT; }));
-    const seen = new Set(Array.from({ length: 200 }, (_, i) => peerGradient(`device-${i}`)));
-    assert.equal(seen.size, GRADIENTS - 1, 'every peer gradient is used');
   });
 });

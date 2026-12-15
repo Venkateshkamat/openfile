@@ -35,7 +35,7 @@ function audit(html: string): void {
       at = re.lastIndex;
     }
   }
-  const allowed = new Set(['div', 'span', 'button', 'p', 'h2', 'input', 'svg', 'path', 'circle', 'rect', 'i', 'b']);
+  const allowed = new Set(['div', 'span', 'button', 'p', 'h2', 'input', 'svg', 'path', 'circle', 'rect', 'text', 'i', 'b']);
   for (const t of tags) assert.ok(allowed.has(t), `unexpected tag <${t}>`);
 }
 
@@ -52,17 +52,19 @@ describe('p4 view: which screen', () => {
 });
 
 describe('p4 view: name card, problems, cards', () => {
-  it('the name card: avatar preview, question, input, Continue, privacy footnote', () => {
+  it('the name card: question, input, Continue, privacy footnote (no avatar)', () => {
     const r = render(snap({ onboardingNeeded: true, self: { ...snap().self, name: null, label: '' } }), ui({ nameDraft: 'sam lee' }));
     const c = r.sections.cards;
     assert.equal(r.screen, 'name');
     assert.match(c, /What should people call you\?/);
     assert.match(c, /People on the same Wi-Fi see this name/);
     assert.match(c, /id="namefield"[^>]*value="sam lee"[^>]*maxlength="32"/);
-    assert.match(c, />SL<\/div>/, 'initials preview');
+    assert.ok(!/class="av|initials/.test(c), 'no avatar');
     assert.match(c, /data-act="name-continue"[^>]*>Continue</);
     assert.match(c, /end-to-end encrypted\. Nothing is uploaded\./);
     assert.equal(r.sections.me + r.sections.drop + r.sections.nearby + r.sections.recent + r.sections.help, '', 'nothing else before a name exists');
+    assert.match(r.sections.header, /OPENFILE/);
+    assert.match(r.sections.header, /○ OFF/);
   });
 
   it('a name error is shown with role="alert"', () => {
@@ -102,9 +104,11 @@ describe('p4 view: name card, problems, cards', () => {
 });
 
 describe('p4 view: main', () => {
-  it('Me card: avatar, name, "<computer> · <editor>", rename; the Discoverable switch with its footnote', () => {
+  it('01 YOU: name, "<computer> · <editor>", rename; the Discoverable switch with its footnote', () => {
     const r = render(snap());
     const me = r.sections.me;
+    assert.match(me, /<h2 class="sl-t">01 YOU<\/h2>/);
+    assert.ok(!/class="av/.test(me), 'no avatar');
     assert.match(me, /data-me="name">Alex</);
     assert.match(me, /data-me="label">Alexs-MacBook · VS Code</);
     assert.match(me, /data-act="rename"/);
@@ -130,17 +134,25 @@ describe('p4 view: main', () => {
     assert.match(render(snap(), ui({ discoverableOverride: false })).sections.me, /aria-checked="false"/);
   });
 
-  it('drop zone texts', () => {
+  it('drop zone texts: the Shift hint ("⇧" only on macOS) and the dimension line', () => {
     const d = render(snap()).sections.drop;
-    assert.match(d, /Drop files to share/);
-    assert.match(d, /choose files…/);
-    assert.match(d, /up to 2 GB/);
+    assert.match(d, /03 DROP/);
+    assert.match(d, /⤒/);
+    assert.match(d, /Drop files here/);
+    assert.match(d, /hold ⇧ Shift while dropping · <span class="link">choose files<\/span>/);
+    assert.match(d, /2 GB · 10,000 items/);
+    assert.match(d, /aria-label="Drop files to share, or choose files"/);
     assert.match(d, /data-act="choose-files"/);
+    for (const platform of ['win32', 'linux'] as const) {
+      const other = renderAll(snap(), ui(), null, { ...ctx, platform }).sections.drop;
+      assert.match(other, /hold Shift while dropping/);
+      assert.ok(!/⇧/.test(other), `no ⇧ on ${platform}`);
+    }
     assert.ok(!/Explorer/.test(d), 'the Explorer hint appears only after such a drag');
     assert.match(render(snap(), ui({ explorerHint: true })).sections.drop, /Right-click files in the Explorer › Send with OpenFile…/);
   });
 
-  it('nearby: avatar initials, name, "host · editor", badges, dimming, Send buttons, ⋯ menu', () => {
+  it('nearby: dot, name, "host · editor", badges, dimming, Send buttons, ⋯ menu', () => {
     const s = snap({
       peers: [
         peer('a1f3', 'Priya', { host: 'MacBook Air', editor: 'VS Code' }),
@@ -152,11 +164,13 @@ describe('p4 view: main', () => {
     });
     const n = render(s).sections.nearby;
     assert.match(n, /data-peer="a1f3/);
-    assert.match(n, />P<\/div>/, 'Priya initial');
+    assert.ok(!/class="av/.test(n), 'no avatars');
+    assert.equal((n.match(/class="pdot known"/g) ?? []).length, 3, 'pinned devices: filled dot');
+    assert.equal((n.match(/class="pdot new"/g) ?? []).length, 2, 'new and flagged devices: hollow dot');
     assert.match(n, /MacBook Air · VS Code/);
     assert.equal((n.match(/class="fp"/g) ?? []).length, 2, 'the fingerprint shows only for clashing names');
     assert.match(n, /class="fp">#b2c4</);
-    assert.match(n, /badge new" data-badge>New device</);
+    assert.match(n, /badge new" data-badge title="New device">New</);
     assert.match(n, /badge danger" data-badge>⚠ New identity</);
     assert.match(n, /badge muted" data-badge>added by IP</);
     assert.match(n, /badge muted" data-badge>was Tay</);
@@ -176,15 +190,23 @@ describe('p4 view: main', () => {
     assert.ok(!/data-act="forget"/.test(render(snap({ peers: [p] })).sections.nearby));
   });
 
-  it('empty nearby: "No one nearby yet."; the spinner only while discovering', () => {
-    const quiet = render(snap()).sections.nearby;
-    assert.match(quiet, /No one nearby yet\./);
-    assert.ok(!/class="spin"/.test(quiet));
-    const searching = render(snap({ discovery: { ...snap().discovery, roundSettled: false } })).sections.nearby;
-    assert.match(searching, /class="spin"/);
-    const unavailable = render(snap({ discovery: { ...snap().discovery, state: 'unavailable', message: 'Discovery unavailable on this computer (port 41917 in use)' } })).sections.nearby;
-    assert.match(unavailable, /Discovery unavailable on this computer \(port 41917 in use\)/);
-    assert.ok(!/class="spin"/.test(unavailable));
+  it('empty nearby: "No one nearby yet."; the header spinner only while discovering', () => {
+    const quiet = render(snap());
+    assert.match(quiet.sections.nearby, /04 NEARBY · 0/);
+    assert.match(quiet.sections.nearby, /No one nearby yet\./);
+    assert.ok(!/<svg/.test(quiet.sections.nearby), 'no schematic without people');
+    assert.ok(!/class="spin"/.test(quiet.sections.header));
+    assert.match(quiet.sections.header, /● ONLINE/);
+    const searching = render(snap({ discovery: { ...snap().discovery, roundSettled: false } }));
+    assert.match(searching.sections.header, /class="spin"/);
+    assert.match(searching.sections.header, />SEARCHING</);
+    assert.ok(!/class="spin"/.test(searching.sections.nearby), 'the spinner is in the header only');
+    const unavailable = render(snap({ discovery: { ...snap().discovery, state: 'unavailable', message: 'Discovery unavailable on this computer (port 41917 in use)' } }));
+    assert.match(unavailable.sections.nearby, /Discovery unavailable on this computer \(port 41917 in use\)/);
+    assert.ok(!/class="spin"/.test(unavailable.sections.header));
+    const off = render(snap({ discoverable: false, online: false, offlineReason: 'discoverable-off' }));
+    assert.match(off.sections.header, /○ OFF/);
+    assert.ok(!/class="spin"/.test(off.sections.header));
   });
 
   it('recent: Reveal / Open by history id, relative time, status colours', () => {
@@ -196,8 +218,11 @@ describe('p4 view: main', () => {
     assert.ok(!/data-act="history-reveal" data-id="h2"/.test(r));
     assert.match(r, /aria-label="Reveal in Finder"/);
     assert.match(r, /a \+2</);
-    assert.match(r, /from Sam · 12 KB/);
-    assert.match(r, /to Priya/);
+    assert.match(r, /05 RECENT/);
+    assert.match(r, /aria-label="Received">↓</);
+    assert.match(r, /aria-label="Sent">↑</);
+    assert.match(r, /· Sam · 12 KB/);
+    assert.match(r, /· Priya · /);
     assert.match(r, /Declined/);
     assert.equal(render(snap()).sections.recent, '', 'nothing when there is no history');
     assert.match(renderAll(s, ui(), null, { ...ctx, platform: 'win32' }).sections.recent, /Show in Explorer/);
@@ -239,12 +264,13 @@ describe('p4 view: staged files', () => {
     assert.match(r.sections.drop, /4\.2 MB/);
     assert.equal((r.sections.drop.match(/data-act="remove-staged"/g) ?? []).length, 2);
     assert.match(r.sections.drop, /data-total>2 items · 90\.2 MB</);
-    assert.match(r.sections.nearby, /btn primary sm" data-act="send"/);
-    assert.ok(!/Drop files to share/.test(r.sections.drop));
+    assert.match(r.sections.nearby, /aria-label="Send files to Priya"/);
+    assert.ok(!/Drop files here/.test(r.sections.drop));
+    assert.match(r.sections.drop, /03 DROP/);
   });
 
-  it('without staged files the Send buttons are the tinted ones (they open the picker)', () => {
-    assert.match(render(snap({ peers: [peer('a1f3', 'Priya')] })).sections.nearby, /btn tinted sm" data-act="send"/);
+  it('without staged files the Send buttons open the picker', () => {
+    assert.match(render(snap({ peers: [peer('a1f3', 'Priya')] })).sections.nearby, /btn send sm" data-act="send" data-peer="[^"]*" aria-label="Choose files to send to Priya"/);
   });
 
   it('over the limit: an inline error and Send disabled', () => {
@@ -332,21 +358,28 @@ describe('p4 view: incoming', () => {
     const p = prompt({ needsVerification: true, trust: 'new', badge: 'New device', acceptLabel: 'Accept · code matches', itemCount: 7, items: Array.from({ length: 5 }, (_, i) => ({ name: `f${i}.txt`, kind: 'file' as const, size: 1000 })), moreCount: 2 });
     const i = render(snap({ prompts: [p] })).sections.incoming;
     assert.match(i, /data-banner="request" data-prompt="p1"/);
-    assert.match(i, /Jordan <span class="s lite">· Mac mini · Cursor<\/span>/);
+    assert.match(i, /<span class="t ell">Jordan<\/span>/);
+    assert.match(i, /<div class="s ell">Mac mini · Cursor<\/div>/);
+    assert.match(i, /<h2 class="sl-t">02 INCOMING<\/h2>/);
+    assert.match(i, /class="pdot new"/, 'a new device: hollow dot');
     assert.match(i, /wants to send you 7 items · 312\.6 MB/);
     assert.equal((i.match(/data-item/g) ?? []).length, 5);
     assert.match(i, /and 2 more/);
-    assert.match(i, /<b>482 913<\/b>/);
+    assert.match(i, /Check their screen shows <b>482 913<\/b>/);
+    assert.ok(!/data-known/.test(i));
     assert.match(i, /data-act="decline" data-id="p1"/);
     assert.match(i, /data-act="accept-verified" data-id="p1"[^>]*>Accept · code matches</);
     assert.ok(!/data-act="accept" /.test(i));
-    assert.match(i, /New device/);
+    assert.match(i, /class="badge new" title="New device">New</);
   });
 
-  it('a pinned sender gets the plain Accept', () => {
+  it('a pinned sender gets the plain Accept, a "known device" note and NO code', () => {
     const i = render(snap({ prompts: [prompt()] })).sections.incoming;
     assert.match(i, /data-act="accept" data-id="p1"[^>]*>Accept</);
     assert.ok(!/accept-verified/.test(i));
+    assert.match(i, /data-known>.*Known device · no code needed/);
+    assert.ok(!/482 913|Matching code|class="code"/.test(i), 'a remembered device shows no code line at all');
+    assert.match(i, /class="pdot known"/, 'a known device: filled dot');
   });
 
   it('the ⚠ warning text of a flagged sender is shown once (the engine text already starts with the sign)', () => {
@@ -359,7 +392,7 @@ describe('p4 view: incoming', () => {
     const s = snap({
       queued: 2,
       prompts: [prompt()],
-      connecting: [{ id: 'c1', peerId: 'a1f3'.padEnd(32, '0'), peerLabel: 'Priya', device: 'MacBook Air · VS Code', sas: '771 305' }],
+      connecting: [{ id: 'c1', peerId: 'a1f3'.padEnd(32, '0'), peerLabel: 'Priya', device: 'MacBook Air · VS Code', sas: '771 305', badge: 'New device' }],
       transfers: [transfer({ id: 'r1', direction: 'receive', state: 'receiving', items: 3, peerLabel: 'Priya' })],
     });
     const i = render(s).sections.incoming;

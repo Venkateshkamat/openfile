@@ -122,6 +122,8 @@ suite('e2e: transfer flows (UI)', function () {
     const p1 = await until(async () => (await rig.w.engine()).prompts[0], 'request from Pin', 20_000);
     assert.equal(p1.needsVerification, true);
     assert.equal(p1.acceptLabel, 'Accept · code matches');
+    const first = (await rig.w.describe(false)).banners.find((b: any) => b.kind === 'request');
+    assert.match(first.text, new RegExp(`Check their screen shows ${p1.sas}`), 'first contact: the code is on the banner');
     await rig.w.cmd('openfile.test.click', { act: 'accept-verified' });
     await until(() => fs.existsSync(path.join(rig.saved, 'pin1.txt')), 'received', 30_000);
     await until(async () => (await rig.w.engine()).peers.find((p: any) => p.id === pinId)?.trust === 'pinned', 'Pin pinned', 15_000);
@@ -135,7 +137,10 @@ suite('e2e: transfer flows (UI)', function () {
     const p = await until(async () => (await rig.w.engine()).prompts[0], 'request', 20_000);
     assert.equal(p.needsVerification, false);
     const d = await rig.w.describe(false);
-    assert.deepEqual(d.banners.find((b: any) => b.kind === 'request').buttons.map((b: any) => b.label), ['Decline', 'Accept']);
+    const known = d.banners.find((b: any) => b.kind === 'request');
+    assert.deepEqual(known.buttons.map((b: any) => b.label), ['Decline', 'Accept']);
+    assert.ok(!known.text.includes(p.sas), 'a remembered device shows no code');
+    assert.match(known.text, /Known device/);
     await rig.w.cmd('openfile.test.click', { act: 'accept' });
     const t = await until(async () => (await rig.w.engine()).transfers.find((x: any) => x.direction === 'receive' && x.bytes > 50_000_000), 'receiving with progress', 30_000);
     const bar = await rig.w.cmd<any>('openfile.test.statusBar');
@@ -261,7 +266,7 @@ suite('e2e: transfer flows (UI)', function () {
     const menu = await until(async () => (await rig.w.describe(false)).peers.find((p: any) => p.id === pinId && p.menuOpen), 'menu open');
     assert.ok(menu);
     assert.equal((await rig.w.cmd<{ clicked: boolean }>('openfile.test.click', { act: 'forget', peer: pinId })).clicked, true);
-    await until(async () => (await rig.w.describe(false)).peers.find((p: any) => p.id === pinId)?.badges.includes('New device'), 'the person to be a new device again', 10_000);
+    await until(async () => (await rig.w.describe(false)).peers.find((p: any) => p.id === pinId)?.badges.includes('New'), 'the person to be a new device again', 10_000);
   });
 
   it('[restart] name, identity and history survive an editor restart on the same profile', async () => {

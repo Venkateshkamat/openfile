@@ -1,12 +1,12 @@
 # OpenFile: architecture and spec (v3)
 
-OpenFile is a VS Code / Cursor extension that sends files and folders between people on the same Wi-Fi (local network), with an Apple-style sidebar panel. This document is the source of truth for implementation and validation. Anything not covered here must be raised with the orchestrator, never guessed.
+OpenFile is a VS Code / Cursor extension that sends files and folders between people on the same Wi-Fi (local network), with a sidebar panel in a monospace "schematic" style. This document is the source of truth for implementation and validation. Anything not covered here must be raised with the orchestrator, never guessed.
 
 ## 1. Product decisions (made by the owner, fixed)
 
 | Topic | Decision |
 | --- | --- |
-| UI | Mockup **B "Glass List"**: iOS Settings-style grouped glass cards, one drop zone, a Send button per person, a banner for incoming requests. Light and dark, following the editor theme. |
+| UI | The **"schematic"** design (§8): an opaque, monospace sidebar with dotted and dashed red ink, numbered sections, one drop zone, a small connection diagram of the people nearby, a Send button per person, and a banner for incoming requests. Dark, light and high contrast, following the editor theme. |
 | Discoverable | Setting, **on by default**. **Off = fully off**: no sockets and no peer list; the user can neither send nor receive. The panel explains how to turn it back on. |
 | Identity | The user must pick a **display name** before OpenFile goes on the network. Names need not be unique. |
 | First run | One notification on first startup: "Set your name to start sharing", with a button that opens the panel's name card. Shown once, in one window. OpenFile is invisible on the network until named. |
@@ -47,9 +47,9 @@ The extension must use close to no CPU unless the user is sending or receiving.
 4. **Webview visibility is driven by the extension.** The spike showed that `document.hidden` never changes in a hidden view.
    - The extension forwards `WebviewView.onDidChangeVisibility` to the webview as `{type:'visibility', visible}`.
    - While hidden, the webview runs no timers or rAF loops and gets the `paused` class (`animation-play-state: paused`; spinner removed).
-   - The spinner runs only while discovering. The aurora is static. `prefers-reduced-motion` is respected.
-   - Progress renders at most 10 times per second.
-   - `backdrop-filter` is used only on the few glass cards, never per list row.
+   - The spinner (a small rotating dotted ring in the header, next to `SEARCHING`) runs only while discovering. It is the only animation: the dot-grid background is static, and hover and focus states never animate. `prefers-reduced-motion` is respected.
+   - Progress renders at most 10 times per second, through the CSSOM and text only; it never re-renders a section.
+   - The stylesheet is opaque: no `backdrop-filter`, no blur, no translucent colours, no gradients other than the static dot grid and the dotted progress bar.
 5. Activation (`onStartupFinished`):
    - It only reads state, elects the hub, and, in the leader, starts the engine if the profile is named and discoverable.
    - Secret store access is async with a 5 s timeout and never blocks `activate()`.
@@ -171,7 +171,7 @@ src/
     platform.ts      Downloads, computer name, local IPv4s, quarantine/MOTW
   hub/             endpoint, election, IPC framing/auth, leader/client adapters
   ui/              PanelProvider, prompts/notifications, status bar, commands, settings
-  webview/         panel.ts + panel.css (Design B) → esbuild → dist/media
+  webview/         panel.ts + panel.css (schematic design) → esbuild → dist/media
   extension.ts     wiring only
 test/  unit/ integration/ peer/ interop/
 scripts/  check-release.js, make-icon.js
@@ -346,7 +346,7 @@ After auth, the sender (C) and receiver (S) each know whether they have pinned t
 3. **S checks space and prompts:**
    - Free space via `fs.statfs` must be ≥ totalBytes + 10 MB. If `statfs` fails, treat the space as unknown and proceed.
    - The prompt expires 5 min after the offer arrives.
-   - If S has not pinned C or C is flagged, the Accept button reads **"Accept · code matches"**, and the banner shows the code prominently. Otherwise the button is plain "Accept".
+   - If S has not pinned C or C is flagged, the Accept button reads **"Accept · code matches"**, and the banner shows the code prominently. Otherwise the button is plain "Accept", and the banner and the native notification show **no code** (a small "known device" note instead).
    - Replies: `accept`, `decline`, `busy`, `expired` or `nospace`.
    - C waits up to 5 min + 15 s for the reply.
 4. **Data:**
@@ -414,36 +414,63 @@ After auth, the sender (C) and receiver (S) each know whether they have pinned t
 
 **Explorer drags:** dragging from the editor's own Explorer onto the panel does not deliver files. The panel shows the hint "Right-click files in the Explorer › Send with OpenFile…".
 
-## 8. UI (Design B)
+## 8. UI (the "schematic" design)
 
-The OpenFile view container in the activity bar holds one webview view.
-- It follows the editor theme through the body classes `vscode-light`, `vscode-dark`, `vscode-high-contrast` and `vscode-high-contrast-light`, and must stay legible in high-contrast themes.
-- The look comes from the mockup: glass cards, blur, a static aurora background, the system font, and Apple blue, green and red accents.
+The OpenFile view container in the activity bar holds one webview view. It is an opaque, technical look: monospace type, red ink, dotted and dashed rules, square corners. The owner approved a mockup of it.
+
+**Theming:** it follows the editor theme through the body classes, and each palette is a set of CSS custom properties in `panel.css` (`test/unit/p4/contrast.test.ts` reads them and checks WCAG AA, 4.5:1, for every text pair).
+
+| Role | Dark (`vscode-dark`) | Light (`vscode-light`) |
+| --- | --- | --- |
+| background | `#0B0B0C` | `#FFFFFF` |
+| cards | `#121214` | `#FFFFFF` |
+| text | `#EDEDED` | `#161616` |
+| secondary text | `#8A8A8E` | `#6E6E73` |
+| red ink | `#FF453A` | `#D70015` |
+| dim red (dotted rules) | `#7A2420` | `#F2B8B5` |
+| background dot grid | `#2A1415` | `#F1D9D7` |
+
+- **High contrast** (`vscode-high-contrast`, `vscode-high-contrast-light`) uses the editor's own variables (foreground, contrastBorder, focusBorder, button colours) with the same dotted and dashed structure, and no dot grid.
+- Everything is opaque. The only gradients are the static dot grid (a `radial-gradient` at 12 px, drawn on `.pane::before`, never animated) and the dotted progress bar.
+- **Type:** `var(--vscode-editor-font-family)`, falling back to `ui-monospace`, SF Mono, Menlo, Consolas.
+- **Boxes** (cards, rows) have a 1 px dotted red border, an opaque card colour and square corners. The drop zone and the request banners have a 1.5 px dashed red border. Rows are separated by dotted dim-red rules.
+- **Buttons** are uppercase: primary is a filled red square with background-coloured text (`ACCEPT · CODE MATCHES`), secondary a 1 px dotted red outline (`DECLINE`), and the per-person `SEND` a 1 px solid red outline with red text. Icon buttons are dotted squares.
+- **Badges** have a dashed red border and red text: `NEW` (shown for a device that is not pinned; its title says "New device") and `⚠ NEW IDENTITY`.
+- **People** are marked by a red dot, filled for a known (pinned) device and hollow for a new one. There are no avatars or initials.
+- **Focus rings** are 2 px, in `focusBorder` (high contrast) or red.
+
+**Layout**, top to bottom (every state keeps its own card; only the look changed):
+- **Header:** `OPENFILE`, and on the right `● ONLINE`, `○ OFF` or `SEARCHING` with the spinner.
+- **Alerts and cards** (standing warnings, notes, identity pending, coordination problem), each with Retry or Dismiss where it applies.
+- **`01 YOU`:** name, `<ComputerName> · <editor>`, a pencil to rename, and the DISCOVERABLE switch (a small square outline, with a filled red square knob when on). Footnote: "Everyone on this Wi-Fi can see you and ask to send you files." When off: "OpenFile is off. Turn on Discoverable to see people nearby, send and receive files."
+- **`02 INCOMING`:** shown only when there are request banners, connecting banners or a receive in progress.
+- **`03 DROP`:** the drop zone, or the staged list.
+- **`04 NEARBY · N`:** the schematic, then the list.
+- **`05 RECENT`:** the last 20 transfers.
+- **"Can't see someone?":** a disclosure with the user's own IPs, a Connect-by-IP field, and the health hints from §6.
 
 States:
-1. **Name card** (not named): an avatar preview with initials, "What should people call you?", an input, and Continue.
-2. **Discoverable off:** the Me card, the Discoverable switch (off), and "OpenFile is off. Turn on Discoverable to see people nearby, send and receive files."
-3. **Identity pending or coordination problem:** a slim info card explaining it, with a Retry button.
+1. **Name card** (not named): "What should people call you?", an input, and Continue. The header reads `○ OFF`.
+2. **Discoverable off:** `01 YOU` with the switch off, its footnote, and Recent. Nothing to share to.
+3. **Identity pending or coordination problem:** a slim card explaining it, with a Retry button.
 4. **Main:**
-   - **Me card:** avatar, name, `<ComputerName> · VS Code`, and a pencil to rename.
-   - **Discoverable switch**, with the footnote "Everyone on this Wi-Fi can see you and ask to send you files."
-   - **Drop zone:** "Drop files to share", "choose files…", "up to 2 GB".
-   - **Nearby list:** each row shows avatar, name (+ `#a1f3` when names clash), `host · editor`, badges (`New device`, `⚠ New identity`, `added by IP`, dimmed when stale), a Send button, and a ⋯ menu (Forget device, fingerprint).
-   - **Recent:** the last 20 transfers. Received ones have a Reveal action looked up by history id.
-   - **"Can't see someone?":** the user's own IPs, a Connect-by-IP field, and the health hints from §6.
-5. **Staged:** items with name, size, and a remove ×, plus the total. Send buttons become primary.
+   - **Drop zone:** a red `⤒` glyph, "Drop files here", and "hold ⇧ Shift while dropping · choose files". VS Code and Cursor deliver a drop to a webview only while Shift is held; the `⇧` symbol is shown on macOS only, and "Shift" alone elsewhere. Below, a dimension line `|·····  2 GB · 10,000 ITEMS  ·····|`.
+   - **Schematic:** an inline SVG above the list. A hollow red circle with a red centre dot, labelled "you", sits on the left. Up to 6 peers sit on the right, each joined to "you" by a dotted red curve (`stroke-dasharray`, round caps); beyond 6, the first 6 and a `+N` label. A peer node is filled if known and hollow if new. While a transfer to or from a peer is active its connector is solid and shows the percentage, which is written as text by the progress path (never by re-rendering). All colours come from CSS classes; names are escaped like everything else.
+   - **Nearby list:** each row shows the dot, the name (+ `#a1f3` when names clash) with its badges (`NEW`, `⚠ NEW IDENTITY`, `added by IP`, a soft `was <old name>` note), `host · editor`, a `SEND` button, and a ⋯ menu (Forget device, fingerprint). Stale rows are dimmed (secondary colour, italic).
+   - **Recent:** `↓` or `↑`, the name, and `· person · size` in secondary text, then the time and any status. Received ones have Reveal and Open icon buttons, looked up by history id.
+5. **Staged:** items with name, size, and a remove ×, plus the total.
    - An over-limit total shows an inline error and disables Send.
    - Skipped symlinks are noted.
    - Clicking Send with nothing staged opens the file picker first.
 6. **Sending** (in the peer's row):
-   - A confirm-code banner, for an unverified receiver: "Does Sam's screen show **482 913**?" [Doesn't match] [Yes].
+   - A confirm-code block, for an unverified receiver: "Does Sam's screen show **482 913**?" [Doesn't match] [Yes].
    - Then "Waiting for Sam to accept… Code 482 913".
-   - Then a progress bar with bytes and ETA, and finally "Sent". A cancel × is available throughout.
+   - Then a dotted progress bar with bytes and ETA, and finally "Sent". A cancel × is available throughout.
 7. **Incoming:**
-   - **Connecting banner:** "Alex is connecting · code 482 913", shown while the sender verifies.
-   - **Request banner:** avatar, name · device, "wants to send you N items · size", the first 5 items plus "and N more", the code, and any `⚠` warning text. Buttons: Decline and Accept, or "Accept · code matches" for unverified senders.
+   - **Connecting banner:** "Alex is connecting", with the code, shown while the sender verifies.
+   - **Request banner:** the dot, name · device, a `NEW` or `⚠ NEW IDENTITY` badge when it applies, "wants to send you N items · size", the first 5 items plus "and N more", and any `⚠` warning text. A new or flagged device shows "Check their screen shows **482 913**" and `ACCEPT · CODE MATCHES`. A **known (pinned, not flagged) device shows no code at all**: a small "Known device · no code needed" note and a plain `ACCEPT`. Decline is always there.
    - **Status bar:** `$(bell) OpenFile request` with a warning background, in all windows while pending. Clicking it reveals the panel.
-   - **Native notification**, if the panel is not visible in the target window: `Jordan (Mac mini · Cursor) wants to send you 2 items (312.6 MB). Code 482 913.` For pinned senders it offers [Accept] [Decline] [Details]. For unverified senders it offers only [Details] [Decline], because accepting requires comparing the code in the panel. Clicking a button after the request is resolved or expired shows "That request is no longer pending."
+   - **Native notification**, if the panel is not visible in the target window: `Jordan (Mac mini · Cursor) wants to send you 2 items (312.6 MB). Code 482 913.` The code is appended only for new or flagged senders; for pinned senders the sentence ends after the size, and it offers [Accept] [Decline] [Details]. For unverified senders it offers only [Details] [Decline], because accepting requires comparing the code in the panel. Clicking a button after the request is resolved or expired shows "That request is no longer pending."
 8. **Receiving:**
    - A progress row, and a status bar item `$(cloud-download) 62%` (`$(cloud-upload)` while sending) that exists only during transfers.
    - On completion, the notification from §1. If some items failed, they are listed.

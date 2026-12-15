@@ -124,7 +124,7 @@ describe('OpenFile incoming request (headless peer)', function () {
       const x = await describePanel();
       return x.recent.find((r) => r.title === 'hello.txt');
     }, 'the Recent row');
-    assert.match(after.meta, /^from Quinn · 19 B/);
+    assert.match(after.meta, /^· Quinn · 19 B/);
     assert.equal(after.buttons.length, 2);
   });
 });
