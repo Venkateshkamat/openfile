@@ -190,7 +190,7 @@ describe('p2c validation: the headless peer CLI (real process)', function () {
 
   it('[BUG][low] without --storage the CLI creates a temp dir (holding its identity key) and leaves it behind after quit', async () => {
     const tmp = makeTmp('ofcli-tmpdir');
-    const cli = startCli([], { TMPDIR: tmp });
+    const cli = startCli([], { TMPDIR: tmp, TEMP: tmp, TMP: tmp }); // os.tmpdir(): TMPDIR on POSIX, TEMP/TMP on Windows
     const ready = await cli.until((e) => e.event === 'ready', 'ready');
     assert.ok(String(ready.storage).startsWith(tmp));
     cli.send('{"cmd":"quit"}');

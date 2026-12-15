@@ -349,13 +349,13 @@ describe('p2b-val sources: hostile / buggy pull implementations', () => {
 describe('p2b-val results: every status is reachable and correct; shouldPin follows §5 exactly', () => {
   async function viaRawReceiver(
     script: (srv: RawServer, sched: FakeScheduler) => Promise<void>,
-    sendOpts: { pinned?: boolean; confirm?: () => Promise<boolean> } = {},
+    sendOpts: { pinned?: boolean; confirm?: () => Promise<boolean>; content?: string | Buffer } = {},
   ): Promise<SendResult> {
     const id = Identity.generate();
     const rs = await RawServer.listen(id);
     const sched = new FakeScheduler();
     const root = makeTmp();
-    makeTree(root, { 'f.txt': 'hello' });
+    makeTree(root, { 'f.txt': sendOpts.content ?? 'hello' });
     const source = await scanDiskPaths([path.join(root, 'f.txt')]);
     const handle = sendTransfer({
       identity: Identity.generate(),
@@ -413,6 +413,8 @@ describe('p2b-val results: every status is reachable and correct; shouldPin foll
         s.keepalive();
         await sleep(8);
       }
+      // The sender's `cancel` is on its way once the deadline fires; a slow runner may need a moment to deliver it.
+      for (let t = 0; t < 250 && !s.controls.includes('cancel'); t++) await sleep(20);
       cancelSeen = s.controls.includes('cancel');
     });
     assert.equal(r.status, 'no-reply');
@@ -447,11 +449,18 @@ describe('p2b-val results: every status is reachable and correct; shouldPin foll
   });
 
   it('receiver sends `complete` BEFORE it got `done` (and data) -> never reported delivered', async () => {
-    const r = await viaRawReceiver(async (s) => {
-      await offerSeen(s);
-      s.control({ t: 'accept' });
-      s.control({ t: 'complete', delivered: ['f.txt'], failed: [] });
-    });
+    // The receiver stops reading and the file is far larger than the socket buffers, so the sender is certainly still sending
+    // (it has not sent `done`) when the early `complete` arrives. With a tiny file a fast sender could finish and send `done`
+    // first, and a `complete` after our `done` is indistinguishable from a real one.
+    const r = await viaRawReceiver(
+      async (s) => {
+        await offerSeen(s);
+        s.socket.pause();
+        s.control({ t: 'accept' });
+        s.control({ t: 'complete', delivered: ['f.txt'], failed: [] });
+      },
+      { content: Buffer.alloc(32 * 1024 * 1024, 7) },
+    );
     assert.notEqual(r.status, 'delivered');
   });
 
