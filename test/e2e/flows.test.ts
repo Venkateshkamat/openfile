@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { HeadlessPeer } from '../peer/peer';
-import { sleep, until } from './launch';
+import { samePath, sleep, until } from './launch';
 import { addPeer, sparse, startRig, suite, type Rig } from './fixture';
 
 const names = (d: string): string[] => (fs.existsSync(d) ? fs.readdirSync(d) : []);
@@ -260,7 +260,7 @@ suite('e2e: transfer flows (UI)', function () {
     assert.ok(row, `Recent lists pin1.txt: ${JSON.stringify(d0.recent.map((r: any) => r.title))}`);
     assert.equal((await rig.w.cmd<{ clicked: boolean }>('openfile.test.click', { act: 'history-open', peer: row.id })).clicked, true);
     const open = (await until(async () => ui<string | null>(`return vscode.window.activeTextEditor ? vscode.window.activeTextEditor.document.uri.fsPath : null`), 'the editor to open the file', 10_000)) as string;
-    assert.equal(fs.realpathSync(open), fs.realpathSync(path.join(rig.saved, 'pin1.txt')));
+    assert.ok(samePath(open, path.join(rig.saved, 'pin1.txt')), `the editor opened ${open}`);
     // Forget device through the ... menu
     await rig.w.cmd('openfile.test.click', { act: 'peer-menu', peer: pinId });
     const menu = await until(async () => (await rig.w.describe(false)).peers.find((p: any) => p.id === pinId && p.menuOpen), 'menu open');

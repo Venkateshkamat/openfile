@@ -120,7 +120,12 @@ describe('hub election across processes (spec 3.2, 9 IPC)', function () {
       assert.equal(started.filter((e) => e.role === 'leader').length, 1, `round ${round}: ${started.map((e) => e.role)}`);
       const { leader, clients } = await settle(cs);
       await assertMessaging(leader, clients);
-      assert.equal(fs.existsSync(ep.lockPath), false, 'the lock is released once the dust settles');
+      if (IS_WIN) {
+        // A named pipe leaves no stale file, so the first contender listens at once and nobody ever has to take (or break) the
+        // lock: the dead process's lock is simply never touched. What must not exist is a lock held by a live process.
+        const text = fs.existsSync(ep.lockPath) ? fs.readFileSync(ep.lockPath, 'utf8') : undefined;
+        assert.ok(text === undefined || text === `${gone}\nstale\n`, `no lock held by a live process once the dust settles: ${JSON.stringify(text)}`);
+      } else assert.equal(fs.existsSync(ep.lockPath), false, 'the lock is released once the dust settles');
       for (const c of cs) await c.stop();
       sb.cleanup();
       children = [];

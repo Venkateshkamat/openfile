@@ -638,7 +638,12 @@ describe('hub election in one process (spec 3.2)', function () {
       await b.link!.request('x');
       assert.equal(a.role, 'leader');
       assert.equal(b.role, 'client');
-      assert.deepEqual(fake.pending(), [], 'no timers while idle: no polling');
+      // A graceful close (the leader's self-check connection) arms a one-shot grace timer that its socket's 'close' cancels. On a
+      // Windows named pipe that 'close' arrives a few event-loop turns later than on a Unix socket: let it, then require silence.
+      // A polling loop could never pass this: its timer would still be there.
+      await waitFor(() => fake.pending().length === 0, 2000, 'the close-grace timers of closed connections to be cancelled').catch(() => undefined);
+      const left = fake.pending();
+      assert.deepEqual(IS_WIN ? left.filter((t) => t.repeating || t.ms > FAST.ipc.closeGraceMs) : left, [], 'no timers while idle: no polling');
       assert.equal(fake.repeats, 0);
       await Promise.all([a.dispose(), b.dispose()]);
       await waitFor(() => fake.pending().length === 0, 3000, 'timers cleared on dispose');

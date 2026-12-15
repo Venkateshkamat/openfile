@@ -21,6 +21,21 @@ function freeUdpPort(): Promise<number> {
   });
 }
 
+/** Same file as the OS sees it: real paths (native, so a Windows 8.3 name like RUNNER~1 is expanded), and case-insensitive on Windows (VS Code reports `c:\` where Node says `C:\`). */
+function sameFile(a: string | undefined, b: string): boolean {
+  if (!a) return false;
+  const norm = (p: string): string => {
+    let r = path.resolve(p);
+    try {
+      r = fs.realpathSync.native(r);
+    } catch {
+      /* not there */
+    }
+    return process.platform === 'win32' ? r.toLowerCase() : r;
+  };
+  return norm(a) === norm(b);
+}
+
 interface Recorded {
   id: number;
   severity: string;
@@ -52,7 +67,9 @@ describe('OpenFile incoming request (headless peer)', function () {
   after(async () => {
     await peer?.stop();
     await vscode.workspace.getConfiguration('openfile').update('saveLocation', undefined, vscode.ConfigurationTarget.Global);
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // The editor has the received file open: close it first, or Windows will not let the folder go.
+    await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('shows the request, answers "Accept · code matches", saves the file and offers Open', async () => {
@@ -116,7 +133,7 @@ describe('OpenFile incoming request (headless peer)', function () {
     assert.match(result.buttons[0]!, /^(Reveal in Finder|Show in Explorer|Show in Files)$/);
     assert.equal(result.buttons[1], 'Open');
     assert.equal(await cmd('openfile.test.pressNotification', result.id, 'Open'), true);
-    await until(() => vscode.window.activeTextEditor?.document.uri.fsPath === fs.realpathSync(saved) || vscode.window.activeTextEditor?.document.uri.fsPath === saved, 'the file to open in the editor');
+    await until(() => sameFile(vscode.window.activeTextEditor?.document.uri.fsPath, saved), 'the file to open in the editor');
 
     // 6. the status bar item is gone and the panel lists it under Recent, with Reveal and Open
     await until(async () => !(await cmd<{ request: { visible: boolean } }>('openfile.test.statusBar')).request.visible, 'the status bar item to go');
