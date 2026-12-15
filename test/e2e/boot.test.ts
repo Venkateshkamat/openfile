@@ -70,7 +70,7 @@ suite('e2e: first run (spec section 1)', function () {
         const active = await until(async () => {
           const id = await evalInWebview<string>(c, s, `return D.activeElement && D.activeElement.id || ''`);
           return id === 'namefield' ? id : undefined;
-        }, 'the name field to be focused', 5000).catch(() => '');
+        }, 'the name field to be focused', 15_000).catch(() => '');
         assert.equal(active, 'namefield', 'Set Name must focus the name field');
       } finally {
         c.close();

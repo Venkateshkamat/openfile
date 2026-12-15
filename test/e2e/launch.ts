@@ -542,14 +542,19 @@ export async function webviewTargets(c: CdpClient): Promise<Array<{ targetId: st
 }
 
 /** The session of the webview iframe whose document is OpenFile's (it has #scroller). */
-export async function openfileSession(c: CdpClient): Promise<string> {
-  for (const t of await webviewTargets(c)) {
-    const { sessionId } = await c.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
-    // VS Code wraps the content in an inner iframe; the outer target document hosts it. Look for #scroller anywhere.
-    const r = await c.send('Runtime.evaluate', { expression: `!!document.getElementById('scroller') || !!document.querySelector('iframe')`, returnByValue: true }, sessionId).catch(() => undefined);
-    if (r?.result?.value) return sessionId as string;
+export async function openfileSession(c: CdpClient, timeoutMs = 20_000): Promise<string> {
+  // A slow runner (Windows CI) can take several seconds to create the webview's target after the view opens: keep looking.
+  const t0 = Date.now();
+  for (;;) {
+    for (const t of await webviewTargets(c)) {
+      const { sessionId } = await c.send('Target.attachToTarget', { targetId: t.targetId, flatten: true });
+      // VS Code wraps the content in an inner iframe; the outer target document hosts it. Look for #scroller anywhere.
+      const r = await c.send('Runtime.evaluate', { expression: `!!document.getElementById('scroller') || !!document.querySelector('iframe')`, returnByValue: true }, sessionId).catch(() => undefined);
+      if (r?.result?.value) return sessionId as string;
+    }
+    if (Date.now() - t0 > timeoutMs) throw new Error('no OpenFile webview target');
+    await sleep(250);
   }
-  throw new Error('no OpenFile webview target');
 }
 
 export async function dragDrop(c: CdpClient, sessionId: string, x: number, y: number, files: string[], opts: { steps?: number; delay?: number } = {}): Promise<void> {
