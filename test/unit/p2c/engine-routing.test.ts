@@ -299,7 +299,10 @@ describe('p2c engine: where files go (spec §7)', () => {
     assert.ok(!fs.existsSync(path.join(blocker, 'sub')));
   });
 
-  it('macOS: the received tree is quarantined once before it appears (fake exec records the xattr call)', async () => {
+  it('macOS: the received tree is quarantined once before it appears (fake exec records the xattr call)', async function () {
+    // The engine is told it runs on macOS, but on Windows the temp paths are C:\ paths, which the macOS marking rightly
+    // refuses as non-absolute. Real macOS paths only exist on macOS (and Linux, where this runs too).
+    if (process.platform === 'win32') this.skip();
     const calls: Array<{ file: string; args: readonly string[] }> = [];
     const r = await makeRig({ state: { name: 'Sam' }, platform: 'darwin' });
     rigs.push(r);

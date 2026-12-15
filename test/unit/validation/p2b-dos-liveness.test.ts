@@ -163,9 +163,15 @@ describe('p2b-val dos: backpressure keeps memory bounded', () => {
     await srv.next((f) => f.json?.t === 'offer', 'offer');
     srv.control({ t: 'accept' });
     srv.socket.pause(); // stop reading: the receiver is "slow"
+    // Wait until reading has stopped: Windows grows loopback socket buffers gradually (send-buffer autotuning), so the
+    // read-ahead can still be climbing after 1.5 s. It must settle (and stay bounded, below) within a few seconds.
     await sleep(1500);
-    const before = produced;
-    await sleep(500);
+    let before = produced;
+    for (let i = 0; i < 16; i++) {
+      await sleep(500);
+      if (produced === before) break;
+      before = produced;
+    }
     if (process.env.OF_VERBOSE) console.log(`slow-socket: sender read ${(produced / MiB).toFixed(1)} MiB ahead`);
     assert.equal(produced, before, 'source stopped being read once the socket buffers were full');
     assert.ok(produced < 40 * MiB, `sender read ${(produced / MiB).toFixed(1)} MiB ahead of a receiver that is not reading`);
