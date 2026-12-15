@@ -201,8 +201,8 @@ describe('p2c engine: incoming requests', () => {
     assert.ok(r.notices.some((n) => n.kind === 'incoming-withdrawn' && n.reason === 'cancelled'));
   });
 
-  it('"X is connecting" is one banner per device, bounded, and re-raised no faster than the gap', async () => {
-    const r = await rig({ limits: { engine: { maxConnectingBanners: 2, connectingMinGapMs: 1000 }, session: { pendingPerIp: 10, pendingGlobal: 10 } } });
+  it('"X is connecting" is one banner per device, bounded (the oldest is dropped), and a verifying session always gets its banner', async () => {
+    const r = await rig({ limits: { engine: { maxConnectingBanners: 2 }, session: { pendingPerIp: 10, pendingGlobal: 10 } } });
     const src = makeTmp('ofsrc');
     makeTree(src, { 'a.txt': 'x' });
     // senders that stall on the code question keep the banner up
@@ -236,20 +236,20 @@ describe('p2c engine: incoming requests', () => {
     assert.equal(r.api.getSnapshot().connecting.length, 1);
     const b1 = await mk('Bea');
     await until(() => r.api.getSnapshot().connecting.length === 2, 'banner for Bea');
+    // a third device does not go unseen: the OLDEST banner (Ann's) is dropped, never the newest verifying one
     const c1 = await mk('Cy');
-    await sleep(100);
+    await until(() => r.api.getSnapshot().connecting.some((c) => c.peerLabel === 'Cy'), 'banner for Cy');
     assert.equal(r.api.getSnapshot().connecting.length, 2, 'bounded by maxConnectingBanners');
-    // ending the banner (sender gives up) clears it; the same device re-connecting inside the gap shows none
+    assert.deepEqual(r.api.getSnapshot().connecting.map((c) => c.peerLabel).sort(), ['Bea', 'Cy']);
+    // the sender gives up, and the same device connecting again at once shows its code again (no gap)
     a1.cancel();
-    await until(() => r.api.getSnapshot().connecting.length === 1, 'Ann gone');
+    await a1.result;
     const a3 = await mk('Ann', idA);
-    await sleep(100);
-    assert.equal(r.api.getSnapshot().connecting.filter((c) => c.peerLabel === 'Ann').length, 0, 'throttled inside the gap');
-    a3.cancel();
-    await until(() => r.api.getSnapshot().connecting.filter((c) => c.peerLabel === 'Bea').length === 1, 'Bea still shown');
-    r.sched.advance(1500);
-    const a4 = await mk('Ann', idA);
-    await until(() => r.api.getSnapshot().connecting.some((c) => c.peerLabel === 'Ann'), 'Ann shown again after the gap');
+    await until(() => r.api.getSnapshot().connecting.some((c) => c.peerLabel === 'Ann'), 'Ann shown again at once');
+    assert.equal(r.api.getSnapshot().connecting.length, 2);
+    const ann = r.api.getSnapshot().connecting.find((c) => c.peerLabel === 'Ann')!;
+    assert.match(ann.sas, /^\d{3} \d{3}$/);
+    const a4 = a3;
     for (const h of [a4, b1, c1]) h.cancel();
     await until(() => r.api.getSnapshot().connecting.length === 0, 'all gone');
   });

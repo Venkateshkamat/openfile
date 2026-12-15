@@ -245,7 +245,8 @@ interface ReceiveRec {
 
 interface BannerRec {
   view: ConnectingView;
-  sessions: Set<string>;
+  /** Verifying sessions of this device, oldest first: session id -> its code. The view shows the newest one. */
+  sessions: Map<string, string>;
 }
 
 const MSG_STATE_UNREADABLE = "OpenFile couldn't read its saved settings. Check that its storage folder is readable, then try again.";
@@ -361,7 +362,6 @@ export class Engine {
   private readonly banners = new Map<string, BannerRec>();
   private readonly scanAborts = new Map<string, Set<AbortController>>();
   private activeScans = 0;
-  private readonly bannerLast = new Map<string, number>();
   private readonly warned = new Set<string>();
   private readonly listeners = new Set<(e: EngineEvent) => void>();
 
@@ -1537,38 +1537,37 @@ export class Engine {
 
   // ---- "X is connecting" banner ----------------------------------------------------------------
 
+  /**
+   * A connection that is verifying always gets its code on screen: the sender is asking its user to compare that code, and for a
+   * device the receiver has pinned this banner is the only place it is shown. So nothing here refuses a session: one banner per
+   * device shows the NEWEST session's code, and when the cap is reached the OLDEST banner is dropped (a hostile peer can churn
+   * the list, but it cannot keep a legitimate code off the screen by arriving first). The panel re-renders at most every
+   * stateThrottleMs, and the transfer gate already bounds sessions per device and per address.
+   */
   private onConnecting(info: ConnectingInfo): void {
     const dev = info.peer.deviceId;
-    const existing = this.banners.get(dev);
-    if (existing) {
-      existing.sessions.add(info.id); // at most one banner per device at a time
-      return;
-    }
-    if (this.banners.size >= this.limits.engine.maxConnectingBanners) return;
-    const now = this.scheduler.monotonic();
-    const last = this.bannerLast.get(dev);
-    if (last !== undefined && now - last < this.limits.engine.connectingMinGapMs) return;
-    this.bannerLast.set(dev, now);
-    if (this.bannerLast.size > 256) {
-      const oldest = this.bannerLast.keys().next().value;
-      if (oldest !== undefined) this.bannerLast.delete(oldest);
-    }
     const name = sanitizeDisplayText(info.peer.name, this.limits.text.nameMaxChars) || 'Someone';
     const host = sanitizeDisplayText(info.peer.host, this.limits.text.hostMaxChars);
     const editor = sanitizeDisplayText(info.peer.editor, this.limits.text.editorMaxChars);
     const pins = this.pins!;
     const b = pins.badges({ id: dev, name: info.peer.name, host: info.peer.host, editor: info.peer.editor });
-    this.banners.set(dev, {
-      sessions: new Set([info.id]),
-      view: {
-        id: info.id,
-        peerId: dev,
-        peerLabel: name,
-        device: host && editor ? `${host} · ${editor}` : host || editor,
-        sas: info.sas,
-        badge: b.badge,
-      },
-    });
+    const view: ConnectingView = {
+      id: info.id,
+      peerId: dev,
+      peerLabel: name,
+      device: host && editor ? `${host} · ${editor}` : host || editor,
+      sas: info.sas,
+      badge: b.badge,
+    };
+    const sessions = this.banners.get(dev)?.sessions ?? new Map<string, string>();
+    sessions.set(info.id, info.sas);
+    this.banners.delete(dev); // re-inserted as the newest
+    while (this.banners.size >= Math.max(1, this.limits.engine.maxConnectingBanners)) {
+      const oldest = this.banners.keys().next().value;
+      if (oldest === undefined) break;
+      this.banners.delete(oldest);
+    }
+    this.banners.set(dev, { sessions, view });
     this.markDirty();
   }
 
@@ -1576,6 +1575,10 @@ export class Engine {
     for (const [dev, b] of this.banners) {
       if (!b.sessions.delete(sessionId)) continue;
       if (b.sessions.size === 0) this.banners.delete(dev);
+      else if (b.view.id === sessionId) {
+        const [id, sas] = [...b.sessions].pop()!; // another session of this device is still verifying: show its code
+        b.view = { ...b.view, id, sas };
+      }
       this.markDirty();
       return;
     }

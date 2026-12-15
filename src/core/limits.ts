@@ -201,9 +201,8 @@ const BASE = {
     stateThrottleMs: 100,
     /** After an ECONNREFUSED re-query, wait at most this long for fresh addresses before the single retry. */
     requeryWaitMs: 1_500,
-    /** "X is connecting" banners: at most this many at once, and a device may raise a new one only this often. */
+    /** "X is connecting" banners: at most this many at once (a new one drops the oldest). */
     maxConnectingBanners: 3,
-    connectingMinGapMs: 1_000,
     /** Items listed in an incoming-request prompt before "and N more". */
     promptItemsShown: 5,
     /** Windows attached to one engine, and sends in flight at once. */
