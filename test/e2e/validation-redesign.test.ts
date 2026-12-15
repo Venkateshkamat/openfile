@@ -100,8 +100,15 @@ cdpSuite('e2e: redesign validation (VS Code)', function () {
     await wv(`W.postMessage(${JSON.stringify({ ...msg, __inj: true })}, '*'); await new Promise((r) => setTimeout(r, ${wait})); return 1;`);
   };
   const inject = async (over: Record<string, unknown>): Promise<void> => post({ type: 'state', snapshot: { ...JSON.parse(JSON.stringify(base)), ...over } });
+  /**
+   * Hold back the editor's own pushes (state, progress, visibility) so an injected snapshot stays what the panel shows: the
+   * engine keeps emitting real states (discovery rounds settling, a peer expiring) and each would repaint over the scene.
+   * A capture-phase listener cannot do it: Chromium runs the listeners of `window` in registration order, so the panel's own
+   * (registered first) would see the message before it. Instead the `data` getter of MessageEvent hands the panel an inert
+   * message while frozen. Injected messages carry `__inj` and pass. W.__seen lists what arrived: `*` injected, `~` not held.
+   */
   const freeze = (on: boolean): Promise<unknown> =>
-    wv(`if (!W.__fz) { W.__fz = { on: false }; W.__seen = []; W.addEventListener('message', (e) => { const d = e.data; W.__seen.push((d && d.type) + (d && d.__inj ? '*' : '') + (W.__fz.on ? '' : '~')); if (W.__seen.length > 400) W.__seen.shift(); if (W.__fz.on && d && !d.__inj && (d.type === 'state' || d.type === 'progress' || d.type === 'visibility')) e.stopImmediatePropagation(); }, true); } W.__fz.on = ${on}; return 1;`);
+    wv(`if (!W.__fz) { W.__fz = { on: false }; W.__seen = []; const proto = W.MessageEvent.prototype; const desc = Object.getOwnPropertyDescriptor(proto, 'data'); const logged = new WeakSet(); Object.defineProperty(proto, 'data', { configurable: true, enumerable: desc.enumerable, get() { const d = desc.get.call(this); const held = !!(W.__fz.on && d && !d.__inj && (d.type === 'state' || d.type === 'progress' || d.type === 'visibility')); if (!logged.has(this)) { logged.add(this); W.__seen.push((d && d.type) + (d && d.__inj ? '*' : '') + (W.__fz.on ? '' : '~')); if (W.__seen.length > 400) W.__seen.shift(); } return held ? { type: '__held' } : d; } }); } W.__fz.on = ${on}; return 1;`);
 
   const shot = async (file: string, selector = '.part.sidebar', pad = 0): Promise<void> => {
     const r = await c.send('Runtime.evaluate', { expression: `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; })()`, returnByValue: true }, page);
