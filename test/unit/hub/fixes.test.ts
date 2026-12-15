@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import { afterEach, describe, it } from 'mocha';
 import { DEFAULT_LIMITS, withLimits } from '../../../src/core/limits';
 import { FakeScheduler, RealScheduler } from '../../../src/core/scheduler';
@@ -71,6 +72,9 @@ describe('hub fix round', function () {
       sb = makeSandbox();
       const a = await start();
       const address = endpoint().addressFor(0);
+      // FSEvents drops what happens before its stream has started (just after the watch is opened, see the next test): this test
+      // is about the watch itself, so let it start first. A deletion inside that window is covered by the contester's poke.
+      await waitForWatchStream(path.dirname(address));
       fs.unlinkSync(address);
       await waitFor(() => fs.existsSync(address), 5000, 'leader re-listened');
       const c = await start();
@@ -553,3 +557,36 @@ describe('hub fix round', function () {
     });
   });
 });
+
+/** Resolves once a fresh fs.watch on `dir` reports a probe file: the OS event stream for that folder is running. */
+async function waitForWatchStream(dir: string): Promise<void> {
+  const probe = path.join(dir, `.probe-${process.pid}-${Date.now()}`);
+  await new Promise<void>((resolve) => {
+    let done = false;
+    const w = fs.watch(dir, { persistent: false }, (_e, name) => {
+      if (!done && name != null && String(name).startsWith('.probe-')) {
+        done = true;
+        clearInterval(t);
+        w.close();
+        resolve();
+      }
+    });
+    // Touch the probe until our own watch sees it (its first events can be dropped the same way); give up after 3 s.
+    const t = setInterval(() => {
+      try {
+        fs.writeFileSync(probe, '');
+        fs.unlinkSync(probe);
+      } catch {
+        /* ignore */
+      }
+    }, 50);
+    setTimeout(() => {
+      if (done) return;
+      done = true;
+      clearInterval(t);
+      w.close();
+      resolve();
+    }, 3000);
+  });
+  await new Promise((r) => setTimeout(r, 100));
+}
